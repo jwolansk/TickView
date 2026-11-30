@@ -31,18 +31,23 @@ VOLUME_TIMEFRAMES = {
 # bar objemu proto patří k nejbližší následující svíčce IBKR (do jednoho období)
 NEXT_CANDLE_TIMEFRAMES = {"1D", "1W"}
 
-def volume_fetch_range(candles: list[Candle], timeframe: str) -> tuple[int, int]:
-    """Interval barů zdroje objemu (UTC ms, včetně) pokrývající svíčky grafu.
+def volume_fetch_span(first_open: int, last_open: int, timeframe: str) -> tuple[int, int]:
+    """Interval barů zdroje objemu (UTC ms, včetně) pro svíčky otevřené v [first_open, last_open].
 
     Denní a týdenní bary brokera začínají až o období dřív než svíčka IBKR,
     ke které patří (viz NEXT_CANDLE_TIMEFRAMES).
+
+    Parametry:
+        first_open, last_open: otevření první a poslední svíčky grafu (nebo
+            meze požadovaného intervalu, když svíčky ještě nejsou známé).
+        timeframe: timeframe svíček grafu.
     """
     step = TIMEFRAME_MS[timeframe]
-    start = candles[0].open_time
-    end = candles[-1].open_time + step - 1
+    start = first_open
+    end = last_open + step - 1
     if timeframe in NEXT_CANDLE_TIMEFRAMES:
         start -= step
-        end = candles[-1].open_time
+        end = last_open
     return start, end
 
 

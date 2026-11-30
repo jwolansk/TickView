@@ -65,6 +65,7 @@ from tickview.providers.base import (
     StreamStatus,
     aggregate_candles,
     background_requests,
+    fresh_tail,
     poll_latest_candles,
     utc_now_ms,
 )
@@ -183,6 +184,29 @@ class FetchHistoryTest(unittest.IsolatedAsyncioTestCase):
         # Podruhé už je interval stažený – žádný další dotaz
         await fetch_history(provider, self.cache, "X", "1h", base, base + 19 * step)
         self.assertEqual(len(provider.calls), 1)
+
+    async def test_cache_only_skips_network(self) -> None:
+        # Náhled grafu: jen svíčky z cache, zdroj se nevolá ani pro díry a konec
+        provider = FakeProvider()
+        step = TIMEFRAME_MS["1h"]
+        base = (utc_now_ms() // step - 100) * step
+        await self.cache.store("fake", "X", "1h", [make_candle(base + i * step) for i in range(5)])
+        result = await fetch_history(provider, self.cache, "X", "1h", base, utc_now_ms(), cache_only=True)
+        self.assertEqual([c.open_time for c in result], [base + i * step for i in range(5)])
+        self.assertEqual(provider.calls, [])
+
+    def test_fresh_tail(self) -> None:
+        shown = [make_candle(t) for t in (1, 2, 3)]
+        # Navazující data: změněná poslední svíčka a nová za ní
+        fresh = [make_candle(2), make_candle(3, close=2.0), make_candle(4)]
+        self.assertEqual(fresh_tail(shown, fresh), fresh[1:])
+        # Beze změny: nic k doplnění
+        self.assertEqual(fresh_tail(shown, [make_candle(2), make_candle(3)]), [])
+        # Odlišná starší svíčka nebo chybějící překryv: výměna celého datasetu
+        self.assertIsNone(fresh_tail(shown, [make_candle(2, close=5.0), make_candle(3), make_candle(4)]))
+        self.assertIsNone(fresh_tail(shown, [make_candle(5), make_candle(6)]))
+        self.assertIsNone(fresh_tail(shown, [make_candle(1), make_candle(3), make_candle(4)]))
+        self.assertIsNone(fresh_tail([], fresh))
 
     def test_uncovered_ranges(self) -> None:
         self.assertEqual(uncovered_ranges(0, 100, [], 10), [(0, 100)])

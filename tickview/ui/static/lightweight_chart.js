@@ -3464,9 +3464,23 @@ window.TickViewChart = (function () {
     s.candleSeries.setData(mainData(s));
   }
 
-  function setCandles(id, candles, opts) {
+  // Nahradí svíčky grafu; opts: {visibleBars, stepSeconds, keepView}.
+  // keepView = obnovení dat téhož symbolu (náhled z cache → stažená data):
+  // zachová posun grafu od pravého okraje, měřítko cenové osy i rozbalené
+  // profily TPO. indicators = úplný payload indikátorů ke stejným datům –
+  // svíčky i indikátory se vykreslí v jednom snímku (graf bez indikátorů neblikne)
+  function setCandles(id, candles, opts, indicators) {
     const s = state.get(id);
     if (!s) return;
+    const keepView = !!(opts && opts.keepView);
+    // Pohled k zachování: vzdálenost od pravého okraje (byl vidět konec dat –
+    // graf dál ukazuje nejnovější svíčky), jinak časy okrajů pohledu
+    const previousRange = keepView ? s.chart.timeScale().getVisibleLogicalRange() : null;
+    const followEnd = !!previousRange && previousRange.to >= s.candles.length - 1;
+    const previousTimes = previousRange && !followEnd
+      ? { from: logicalToTime(s, previousRange.from), to: logicalToTime(s, previousRange.to) }
+      : null;
+    const previousCount = s.candles.length;
     const clean = sortUniqueCandles(candles);
     s.byTime = new Map(clean.map((candle) => [candle.time, candle]));
     s.candles = clean;
@@ -3479,15 +3493,18 @@ window.TickViewChart = (function () {
     s.olderExhausted = false;
     s.olderRetryAt = 0;
     // Ruční přepnutí profilů TPO patří předchozím datům (stejný začátek = jiný profil)
-    s.profileExpanded.clear();
+    if (!keepView) s.profileExpanded.clear();
     // Přesnost cenové osy podle instrumentu (forex 1.10025 místo 1.10)
     s.priceDecimals = detectPriceDecimals(clean);
     s.candleSeries.applyOptions(mainSeriesOptions(s));
     // Nový symbol / timeframe: cenová osa znovu v automatickém měřítku (jako
     // v TradingView) – ruční měřítko z předchozího symbolu by graf nechalo
-    // v rozsahu cen, kde nová data nejsou vidět
-    resetPriceScales(s);
-    resetScaleWidths(s);
+    // v rozsahu cen, kde nová data nejsou vidět; obnovení dat téhož symbolu
+    // měřítko ani šířku os nemění
+    if (!keepView) {
+      resetPriceScales(s);
+      resetScaleWidths(s);
+    }
     // Instrument bez objemu (forex MIDPOINT, indexy): měřič objem neukazuje
     s.hasVolume = clean.some((candle) => candle.volume > 0);
     // Zobrazit konec grafu (posledních N svíček), ne celou historii zmenšenou
@@ -3504,12 +3521,25 @@ window.TickViewChart = (function () {
       }
       s.indicatorLastTime = -Infinity;
       applySeriesData(s);
-      s.chart.timeScale().setVisibleLogicalRange({
-        from: Math.max(0, clean.length - visible),
-        to: clean.length + 4,
-      });
+      if (followEnd) {
+        // Posun o rozdíl počtu svíček nechá stejnou vzdálenost od pravého okraje
+        const shift = clean.length - previousCount;
+        s.chart.timeScale().setVisibleLogicalRange({ from: previousRange.from + shift, to: previousRange.to + shift });
+      } else if (previousTimes) {
+        // Uživatel se díval do historie – stejný časový úsek v nových datech
+        s.chart.timeScale().setVisibleLogicalRange({
+          from: timeToLogical(s, previousTimes.from),
+          to: timeToLogical(s, previousTimes.to),
+        });
+      } else {
+        s.chart.timeScale().setVisibleLogicalRange({
+          from: Math.max(0, clean.length - visible),
+          to: clean.length + 4,
+        });
+      }
     });
     renderLegend(s, s.lastCandle);
+    if (indicators) setIndicators(id, indicators);
   }
 
   // Zapne automatické měřítko cenové osy hlavního grafu i panelů indikátorů

@@ -1,6 +1,6 @@
 """Živý objem pro IBKR forex, kovy a CFD (data MIDPOINT bez objemu) ze zdroje cTrader.
 
-Historii doplňuje objemem logic/cache.fetch_history (enrich_volume); tento
+Historii doplňuje objemem logic/cache.fetch_history (volume_bars); tento
 modul doplňuje objem do svíček živého streamu grafu: na pozadí odebírá
 živý bar cTrader a objem přiřadí ke svíčce IBKR podle času (logic/volume).
 """

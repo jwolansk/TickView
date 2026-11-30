@@ -63,10 +63,10 @@ Aplikace běží na http://localhost:8095. Parametry (předávají je i skripty)
 `--port 8090`, `--open` (otevře prohlížeč), `--native` (nativní okno;
 na Linuxu potřebuje GTK nebo Qt). Testy: `python -m unittest`.
 
-Cache svíček, kresby, alerty a nastavení jsou v `data/tickview.db` (SQLite;
-jinou složku určí `TICKVIEW_DATA_DIR`). API klíče jsou v `config.yaml`
-(necommituje se; šablonu `config.example.yaml` udržujeme aktuální) a dají
-se upravit i v aplikaci přes ozubené kolečko → Settings.
+Cache svíček, kresby, alerty a nastavení jsou v `data/tickview.db` (SQLite,
+jinou složku určí `TICKVIEW_DATA_DIR`); symbol z cache se ukáže hned a nejnovější
+svíčky se doplní ze zdroje. API klíče jsou v `config.yaml` (necommituje se, šablona
+`config.example.yaml`); upravit je lze i v aplikaci přes ozubené kolečko → Settings.
 
 ## Zdroje dat
 

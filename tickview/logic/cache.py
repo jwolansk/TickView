@@ -10,7 +10,7 @@ import sqlite3
 from typing import Callable, Optional
 
 from tickview.i18n import tr
-from tickview.logic.volume import VOLUME_TIMEFRAMES, merge_volume, volume_fetch_range
+from tickview.logic.volume import VOLUME_TIMEFRAMES, merge_volume, volume_fetch_span
 from tickview.providers.base import (
     SPIKE_NEIGHBORS,
     TIMEFRAME_MS,
@@ -200,6 +200,11 @@ class KlineCache:
             # Databáze bez tabulky settings je nová = první spuštění po instalaci
             # (aktualizace aplikace složku data/ zachová)
             self.created = not await asyncio.to_thread(self._table_exists_sync, "settings")
+            # WAL a synchronous=NORMAL: commit bez čekání na fsync celé databáze
+            # (zápisy cache při načítání grafu, scanneru a alertů jsou rychlejší);
+            # při pádu systému se ztratí nanejvýš poslední transakce, ne integrita
+            await asyncio.to_thread(self._conn.execute, "PRAGMA journal_mode=WAL")
+            await asyncio.to_thread(self._conn.execute, "PRAGMA synchronous=NORMAL")
             await asyncio.to_thread(self._conn.executescript, _SCHEMA)
             await asyncio.to_thread(self._migrate_sync)
 
@@ -1149,6 +1154,8 @@ async def fetch_history(
     timeframe: str,
     start_ms: int,
     end_ms: int,
+    *,
+    cache_only: bool = False,
 ) -> list[Candle]:
     """Vrátí svíčky pro zobrazení; ze sítě stáhne jen úseky chybějící v cache.
 
@@ -1160,23 +1167,62 @@ async def fetch_history(
     (prázdná odpověď může být i chyba zdroje, např. yfinance chyby polyká),
     a bez úseku před současností, ve kterém zpožděný zdroj ještě nemusí mít
     všechna data (provider.data_delay_ms).
+
+    Instrumenty bez objemu (IBKR forex, kovy, CFD) dostanou objem z cTrader;
+    jeho bary se stahují souběžně se svíčkami (jiný zdroj, jiný omezovač dotazů).
+
+    Parametry:
+        provider, cache, symbol, timeframe: co a odkud se načítá.
+        start_ms, end_ms: interval otevření svíček (UTC ms, včetně).
+        cache_only: True = jen z cache, bez sítě (okamžitý náhled grafu
+            před stažením nejnovějších svíček).
+    """
+    source = volume_source(provider, symbol, timeframe)
+    # Úloha objemu chyby nevyhazuje (vrací prázdný seznam) – když se svíčky
+    # nenačtou, může doběhnout na pozadí bez čekání
+    volume_task = (
+        asyncio.create_task(volume_bars(source, cache, symbol, timeframe, start_ms, end_ms, cache_only))
+        if source is not None
+        else None
+    )
+    result = await _history_candles(provider, cache, symbol, timeframe, start_ms, end_ms, cache_only)
+    # Bez svíček se na objem nečeká
+    if volume_task is None or not result:
+        return result
+    return merge_volume(result, await volume_task, timeframe)
+
+
+async def _history_candles(
+    provider: DataProvider,
+    cache: KlineCache,
+    symbol: str,
+    timeframe: str,
+    start_ms: int,
+    end_ms: int,
+    cache_only: bool,
+) -> list[Candle]:
+    """Svíčky intervalu z cache doplněné o chybějící úseky ze sítě (bez objemu z jiného zdroje).
+
+    Parametry jako fetch_history.
     """
     step_ms = TIMEFRAME_MS[timeframe]
     now_ms = utc_now_ms()
-    ranges = await cache.fetched_ranges(provider.id, symbol, timeframe)
-    verify_limit = now_ms - step_ms - provider.data_delay_ms
     # Rozpracované svíčky ze sítě (open_time -> svíčka) – jen do výsledku, ne do cache
     open_candles: dict[int, Candle] = {}
-    for missing_start, missing_end in uncovered_ranges(start_ms, end_ms, ranges, step_ms):
-        candles = await provider.history(symbol, timeframe, missing_start, missing_end)
-        closed = [c for c in candles if is_closed(c, step_ms, now_ms)]
-        open_candles.update(
-            (c.open_time, c) for c in candles if not is_closed(c, step_ms, now_ms)
-        )
-        await cache.store(provider.id, symbol, timeframe, closed)
-        verified_end = min(missing_end, verify_limit)
-        if candles and verified_end >= missing_start:
-            await cache.add_fetched_range(provider.id, symbol, timeframe, missing_start, verified_end)
+    # Režim jen z cache chybějící úseky nestahuje
+    if not cache_only:
+        ranges = await cache.fetched_ranges(provider.id, symbol, timeframe)
+        verify_limit = now_ms - step_ms - provider.data_delay_ms
+        for missing_start, missing_end in uncovered_ranges(start_ms, end_ms, ranges, step_ms):
+            candles = await provider.history(symbol, timeframe, missing_start, missing_end)
+            closed = [c for c in candles if is_closed(c, step_ms, now_ms)]
+            open_candles.update(
+                (c.open_time, c) for c in candles if not is_closed(c, step_ms, now_ms)
+            )
+            await cache.store(provider.id, symbol, timeframe, closed)
+            verified_end = min(missing_end, verify_limit)
+            if candles and verified_end >= missing_start:
+                await cache.add_fetched_range(provider.id, symbol, timeframe, missing_start, verified_end)
     result = await cache.load(provider.id, symbol, timeframe, start_ms, end_ms)
     if open_candles:
         # Rozpracované svíčky z požadovaného intervalu doplníme do výsledku
@@ -1195,14 +1241,11 @@ async def fetch_history(
             provider.id, symbol, timeframe, result[0].open_time, result[-1].open_time, SPIKE_NEIGHBORS
         )
         clip_spikes(before + result + after)
-    # Instrumenty bez objemu (IBKR forex, kovy, CFD) dostanou objem z cTrader
-    return await enrich_volume(provider, cache, symbol, timeframe, result)
+    return result
 
 
 # Nejdelší čekání na objem ze zdroje objemu – pomalý cTrader nesmí zdržet graf
 VOLUME_TIMEOUT_S = 10.0
-
-
 def volume_source(provider: DataProvider, symbol: str, timeframe: str) -> Optional[DataProvider]:
     """Zapnutý zdroj objemu (cTrader) pro instrument bez objemu, jinak None.
 
@@ -1216,32 +1259,44 @@ def volume_source(provider: DataProvider, symbol: str, timeframe: str) -> Option
     return next((source for source in PROVIDERS if source.id == "ctrader"), None)
 
 
-async def enrich_volume(
-    provider: DataProvider, cache: "KlineCache", symbol: str, timeframe: str, candles: list[Candle]
+async def volume_bars(
+    source: DataProvider,
+    cache: "KlineCache",
+    symbol: str,
+    timeframe: str,
+    start_ms: int,
+    end_ms: int,
+    cache_only: bool,
 ) -> list[Candle]:
-    """Svíčky s objemem ze zdroje objemu (bary stejného období přes cache a síť).
+    """Bary zdroje objemu pro svíčky intervalu (pro merge_volume).
 
-    Bez zdroje objemu, u neznámého instrumentu, při chybě nebo vypršení
-    VOLUME_TIMEOUT_S vrátí svíčky beze změny.
+    Při chybě, neznámém instrumentu nebo vypršení VOLUME_TIMEOUT_S vrací
+    prázdný seznam (svíčky zůstanou bez objemu).
+
+    Parametry:
+        source: zdroj objemu (volume_source).
+        symbol, timeframe: instrument grafu (bez vlastního objemu).
+        start_ms, end_ms: interval otevření svíček grafu (UTC ms, včetně).
+        cache_only: True = bary jen z cache a jen už zjištěný symbol zdroje
+            (náhled grafu nečeká na seznam symbolů cTrader).
     """
-    source = volume_source(provider, symbol, timeframe) if candles else None
-    if source is None:
-        return candles
 
     async def load_bars() -> list[Candle]:
-        name = await source.volume_symbol(symbol)
+        name = source.cached_volume_symbol(symbol) if cache_only else await source.volume_symbol(symbol)
         if name is None:
             return []
-        start, end = volume_fetch_range(candles, timeframe)
-        return await fetch_history(source, cache, name, VOLUME_TIMEFRAMES[timeframe], start, end)
+        # Interval barů podle požadovaného intervalu (svíčky ještě nejsou známé)
+        start, end = volume_fetch_span(start_ms, end_ms, timeframe)
+        return await fetch_history(
+            source, cache, name, VOLUME_TIMEFRAMES[timeframe], start, end, cache_only=cache_only
+        )
 
     try:
-        bars = await asyncio.wait_for(load_bars(), VOLUME_TIMEOUT_S)
+        return await asyncio.wait_for(load_bars(), VOLUME_TIMEOUT_S)
     except Exception as exc:
         # Výpadek cTrader nesmí zablokovat graf – svíčky zůstanou bez objemu
         log.warning("Objem z %s pro %s %s: %s", source.id, symbol, timeframe, exc)
-        return candles
-    return merge_volume(candles, bars, timeframe)
+        return []
 
 
 # Mezera mezi začátkem okna a první svíčkou, od které se historie bere jako
@@ -1261,6 +1316,7 @@ async def fetch_recent(
     attempts: int = 4,
     transform: Optional[Callable[[list[Candle]], list[Candle]]] = None,
     should_stop: Optional[Callable[[], bool]] = None,
+    cache_only: bool = False,
 ) -> list[Candle]:
     """Aspoň min_count posledních svíček končících v end_ms (graf, scanner).
 
@@ -1278,12 +1334,13 @@ async def fetch_recent(
         attempts: nejvyšší počet oken.
         transform: úprava úseku (např. filtr hlavní seance), None = beze změny.
         should_stop: přerušení (např. mezitím začalo jiné načtení grafu).
+        cache_only: True = jen z cache, bez sítě (náhled grafu).
     """
     span_ms = window_bars * TIMEFRAME_MS[timeframe]
     candles: list[Candle] = []
     for _ in range(attempts):
         start_ms = end_ms - span_ms
-        chunk = await fetch_history(provider, cache, symbol, timeframe, start_ms, end_ms)
+        chunk = await fetch_history(provider, cache, symbol, timeframe, start_ms, end_ms, cache_only=cache_only)
         filtered = transform(chunk) if transform else chunk
         # Starší úsek jde před dosud stažené svíčky (úseky se nepřekrývají)
         candles = filtered + candles

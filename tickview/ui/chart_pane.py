@@ -18,7 +18,16 @@ from tickview.indicators.registry import get_indicator
 from tickview.logic.sessions import SESSION_RTH, filter_session, in_session
 from tickview.logic.styles import drawing_visible
 from tickview.providers import get_provider, provider_code
-from tickview.providers.base import TIMEFRAME_MS, Candle, StreamStatus, is_closed, merge_candle, utc_now_ms
+from tickview.providers.base import (
+    TIMEFRAME_MS,
+    Candle,
+    StreamStatus,
+    background_requests,
+    fresh_tail,
+    is_closed,
+    merge_candle,
+    utc_now_ms,
+)
 from tickview.services import datafeeds
 from tickview.services.volume import with_live_volume
 from tickview.ui.lightweight_chart import LightweightChart
@@ -279,16 +288,30 @@ class ChartPane:
     async def push_indicators(self, tail: bool = False) -> None:
         """Přepočítá indikátory nad svíčkami grafu a pošle je do grafu.
 
+        tail=True pošle jen poslední body (živý přepočet). Pomalejší starší
+        výpočet nepřepíše novější úplný (živý náhled nastavení, Cancel).
+        """
+        seq, payload = await self._indicator_payload(self.candles, tail)
+        if not self.closed and seq >= self._full_push_seq:
+            await self.chart.set_indicators(tail_payload(payload) if tail else payload)
+
+    async def _indicator_payload(self, candles: list[Candle] | None, tail: bool = False) -> tuple[int, dict]:
+        """Spočítá payload indikátorů nad svíčkami; vrací (pořadí přepočtu, payload).
+
         Výpočet běží ve vlákně (pandas nad tisíci svíček by zdržel smyčku
-        událostí); tail=True pošle jen poslední body (živý přepočet). Pomalejší
-        starší výpočet nepřepíše novější úplný (živý náhled nastavení, Cancel).
+        událostí). Pořadí přepočtu slouží k zahození výsledku staršího
+        přepočtu, než je novější úplný (_full_push_seq).
+
+        Parametry:
+            candles: svíčky, nad kterými se počítá (nemusí být ještě v grafu).
+            tail: živý přepočet (kontext live=True, pošlou se jen poslední body).
         """
         self._push_seq += 1
         seq = self._push_seq
         if not tail:
             self._full_push_seq = seq
         self.indicators_refreshed_at = time.monotonic()
-        candles = list(self.candles or [])
+        candles = list(candles or [])
         indicators = list(self.indicators)
         ctx = context_for(self.provider, self.symbol or "", self.timeframe, candles, live=tail)
         # Externí data (COT report) z paměti; chybějící nebo zastaralá se načtou
@@ -298,8 +321,7 @@ class ChartPane:
         if pending:
             datafeeds.load_in_background(pending, self._indicator_data_loaded)
         payload = await asyncio.to_thread(compute_indicators, indicators, candles, ctx)
-        if not self.closed and seq >= self._full_push_seq:
-            await self.chart.set_indicators(tail_payload(payload) if tail else payload)
+        return seq, payload
 
     async def _indicator_data_loaded(self) -> None:
         # Externí data indikátorů se načetla na pozadí – přepočet s nimi
@@ -330,7 +352,14 @@ class ChartPane:
         self.status(message)
 
     async def reload_chart(self) -> None:
-        """Načte historii zobrazeného symbolu a timeframu, indikátory, kresby a spustí stream."""
+        """Načte historii zobrazeného symbolu a timeframu, indikátory, kresby a spustí stream.
+
+        Když cache obsahuje dost svíček, graf se vykreslí hned z ní (náhled bez
+        sítě) i s indikátory a kresbami a spustí se stream; nejnovější svíčky
+        ze zdroje se pak jen doplní (fresh_tail), nebo – když se data liší –
+        vymění celý dataset se zachovaným pohledem. Stream do grafu zapisuje
+        až po doplnění, aby se jeho svíčky nekřížily se staženými.
+        """
         provider, symbol, timeframe = self.provider, self.symbol, self.timeframe
         if provider is None or not symbol or self.closed:
             return
@@ -344,43 +373,142 @@ class ChartPane:
         self.replay_shown = False
         self.set_badge(False)
         self.status(tr("Načítám {symbol} ({timeframe})…").format(symbol=symbol, timeframe=timeframe))
+        # Aspoň tolik svíček, kolik je po načtení vidět a kolik potřebují
+        # indikátory (zbytek donačte load_older při posunu doleva)
+        min_count = self.required_bars()
+        end_ms = utc_now_ms()
+        # Stream čeká se zápisem do grafu na svíčky ze zdroje
+        history_ready = asyncio.Event()
+        fetch_task: asyncio.Task | None = None
+        preview_shown = False
         try:
-            # Aspoň tolik svíček, kolik je po načtení vidět a kolik potřebují
-            # indikátory (zbytek donačte load_older při posunu doleva)
-            candles = await self.fetch_session_history(
-                provider, symbol, timeframe, utc_now_ms(), min_count=self.required_bars(), seq=seq
+            # Náhled z cache a kresby symbolu (obojí bez sítě)
+            preview, drawings = await asyncio.gather(
+                self.fetch_session_history(
+                    provider, symbol, timeframe, end_ms, min_count=min_count, seq=seq, cache_only=True
+                ),
+                self.cache.load_drawings(*self.drawing_owner),
             )
+            if seq != self.load_seq:
+                return
+            # Stažení ze zdroje běží souběžně s vykreslením náhledu (a svůj slot
+            # v omezovači dotazů si zabere dřív než přihlášení ke streamu)
+            fetch_task = asyncio.create_task(
+                self.fetch_session_history(provider, symbol, timeframe, end_ms, min_count=min_count, seq=seq)
+            )
+            if len(preview) >= VISIBLE_BARS:
+                # Náhled z cache: svíčky s indikátory, kresby a živý stream hned
+                if not await self.show_initial(seq, preview, drawings, history_ready):
+                    return
+                preview_shown = True
+            candles = await fetch_task
             if seq != self.load_seq:
                 # Mezitím uživatel zvolil jiný symbol/timeframe – zastaralou odpověď zahodíme
                 return
-            if not candles:
+            if preview_shown:
+                await self.refresh_candles(seq, candles)
+            elif not candles:
                 self.status(
                     tr("Pro {symbol} ({timeframe}) nejsou dostupná data.").format(symbol=symbol, timeframe=timeframe),
                     error=True,
                 )
                 await self.clear_chart(timeframe)
                 return
-            # Vykreslení držíme pod zámkem a číslo požadavku kontrolujeme znovu
-            # uvnitř: data do grafu smí zapsat jen nejnovější načtení
-            async with self.load_lock:
-                if seq != self.load_seq:
-                    return
-                await self.chart.set_candles(candles, TIMEFRAME_MS[timeframe], visible_bars=VISIBLE_BARS)
-                self.candles = candles
-                # Přepočet aktivních indikátorů nad novými daty
-                await self.push_indicators()
-            # Kresby patří k symbolu – načteme uložené viditelné na tomto timeframu
-            await self.reload_drawings()
-            if seq != self.load_seq:
+            elif not await self.show_initial(seq, candles, drawings, history_ready):
                 return
             self.show_loaded_status()
-            # Historie načtena → spustíme živý stream pro aktuální zobrazení
-            self.start_stream()
         except Exception as exc:
             if seq != self.load_seq:
                 return
             self.status(tr("Načtení dat selhalo: {error}").format(error=exc), error=True)
-            await self.clear_chart(timeframe)
+            # Náhled z cache v grafu zůstane (nejnovější svíčky doplní stream)
+            if not preview_shown:
+                await self.clear_chart(timeframe)
+        finally:
+            history_ready.set()
+            if fetch_task is not None and not fetch_task.done():
+                # Načtení skončilo dřív (jiný symbol) – výsledek ani chybu
+                # stažení už nikdo nepřevezme
+                fetch_task.add_done_callback(lambda task: task.cancelled() or task.exception())
+
+    async def show_initial(self, seq: int, candles: list[Candle], drawings: list[dict], ready: asyncio.Event) -> bool:
+        """První zobrazení načtení: svíčky s indikátory, kresby a živý stream; False = mezitím jiné načtení.
+
+        Parametry:
+            seq: číslo načtení (self.load_seq).
+            candles: svíčky vzestupně (náhled z cache nebo stažené).
+            drawings: kresby symbolu z cache (zobrazí se viditelné na timeframu).
+            ready: stream zapisuje svíčky do grafu až po jeho nastavení.
+        """
+        if not await self.show_candles(seq, candles):
+            return False
+        await self.reload_drawings(drawings)
+        if seq != self.load_seq:
+            return False
+        self.start_stream(ready)
+        return True
+
+    async def show_candles(self, seq: int, candles: list[Candle], keep_view: bool = False) -> bool:
+        """Vymění svíčky grafu i s indikátory jedním voláním; False = mezitím začalo jiné načtení.
+
+        Indikátory se spočítají předem, aby graf nevykreslil svíčky bez nich.
+        Vykreslení drží zámek a číslo načtení se kontroluje uvnitř: data do
+        grafu smí zapsat jen nejnovější načtení.
+
+        Parametry:
+            seq: číslo načtení (self.load_seq), ke kterému svíčky patří.
+            candles: svíčky vzestupně.
+            keep_view: obnovení dat téhož symbolu (graf zachová pohled).
+        """
+        async with self.load_lock:
+            if seq != self.load_seq:
+                return False
+            await self._replace_candles(candles, keep_view)
+            return True
+
+    async def _replace_candles(self, candles: list[Candle], keep_view: bool) -> None:
+        # Výměna datasetu pod zámkem load_lock (volající ho drží)
+        push_seq, payload = await self._indicator_payload(candles)
+        self.candles = candles
+        # Mezitím začal novější úplný přepočet (změna indikátorů) – ten počítal
+        # nad starými svíčkami, přepočet se proto zopakuje nad novými
+        current = push_seq >= self._full_push_seq
+        await self.chart.set_candles(
+            candles,
+            TIMEFRAME_MS[self.timeframe],
+            visible_bars=VISIBLE_BARS,
+            indicators=payload if current else None,
+            keep_view=keep_view,
+        )
+        if not current:
+            await self.push_indicators()
+
+    async def refresh_candles(self, seq: int, candles: list[Candle]) -> None:
+        """Promítne stažené svíčky do grafu s náhledem z cache.
+
+        Navazující data se jen doplní (nové a změněné svíčky na konci,
+        indikátory se přepočítají); jinak (odlišná historie, prázdná cache
+        na začátku…) se vymění celý dataset se zachovaným pohledem.
+
+        Parametry:
+            seq: číslo načtení, ke kterému svíčky patří.
+            candles: stažené svíčky vzestupně.
+        """
+        if not candles:
+            return
+        async with self.load_lock:
+            if seq != self.load_seq:
+                return
+            tail = fresh_tail(self.candles or [], candles)
+            if tail is None:
+                await self._replace_candles(candles, keep_view=True)
+                return
+            if not tail:
+                return
+            await self.chart.update_candles(tail)
+            for candle in tail:
+                self.merge_live_candle(candle)
+            await self.push_indicators()
 
     async def reload_replay_chart(self, seq: int) -> None:
         """Načte graf v replayi: historie do kurzoru, poslední svíčka složená ze základních svíček.
@@ -425,12 +553,8 @@ class ChartPane:
                 self.replay_anchor = anchor
             if seq != self.load_seq:
                 return
-            async with self.load_lock:
-                if seq != self.load_seq:
-                    return
-                await self.chart.set_candles(candles, step_ms, visible_bars=VISIBLE_BARS)
-                self.candles = candles
-                await self.push_indicators()
+            if not await self.show_candles(seq, candles):
+                return
             await self.reload_drawings()
             message = tr("Replay {symbol} · {timeframe} · {count} svíček")
             self.status(message.format(symbol=symbol, timeframe=timeframe, count=len(candles)))
@@ -498,7 +622,8 @@ class ChartPane:
             await self.push_indicators()
 
     async def fetch_session_history(
-        self, provider, symbol: str, timeframe: str, end_ms: int, *, min_count: int, seq: int
+        self, provider, symbol: str, timeframe: str, end_ms: int, *, min_count: int, seq: int,
+        cache_only: bool = False,
     ) -> list[Candle]:
         """Stáhne svíčky končící v end_ms, odfiltrované na zvolenou seanci (viz fetch_recent).
 
@@ -510,6 +635,7 @@ class ChartPane:
             end_ms: konec intervalu (ms UTC, včetně).
             min_count: kolik svíček po filtru seance stačí.
             seq: číslo načtení, ke kterému dotaz patří (self.load_seq).
+            cache_only: True = jen z cache, bez sítě (náhled grafu).
         """
         session = self.active_session()
         return await fetch_recent(
@@ -519,6 +645,7 @@ class ChartPane:
             attempts=OLDER_LOAD_ATTEMPTS,
             transform=lambda chunk: filter_session(chunk, timeframe, session),
             should_stop=lambda: seq != self.load_seq,
+            cache_only=cache_only,
         )
 
     async def load_older(self, before_s, recompute: bool = True) -> None:
@@ -583,12 +710,20 @@ class ChartPane:
 
         asyncio.create_task(run())
 
-    async def consume_stream(self, provider, symbol: str, timeframe: str, seq: int) -> None:
+    async def consume_stream(
+        self, provider, symbol: str, timeframe: str, seq: int, ready: asyncio.Event
+    ) -> None:
         """Konzumuje živý stream zdroje: doplňuje svíčky do grafu, cache a indikátorů.
 
         Stavové zprávy zdroje (výpadek / obnovení spojení) promítá do štítku
         a stavové lišty; díru po výpadku (chybějící svíčky mezi poslední
         známou a právě přišlou) doplní přes cache a historii zdroje.
+
+        Parametry:
+            provider, symbol, timeframe: odebíraný instrument.
+            seq: číslo načtení, ke kterému stream patří.
+            ready: svíčky se do grafu zapisují až po nastavení (graf z náhledu
+                cache čeká na doplnění ze zdroje).
         """
         step_ms = TIMEFRAME_MS[timeframe]
         live = provider.is_live_for(timeframe)
@@ -612,6 +747,12 @@ class ChartPane:
                         self.status(message.format(symbol=symbol, reason=item.message), error=True)
                     continue
                 candle = item
+                if not ready.is_set():
+                    # Přihlášení ke streamu běželo souběžně se stažením historie;
+                    # svíčky zapisujeme až do doplněného grafu
+                    await ready.wait()
+                    if seq != self.load_seq:
+                        return
                 self.set_badge(live)
                 session = self.active_session()
                 if session and not in_session(candle, timeframe, session):
@@ -676,14 +817,24 @@ class ChartPane:
             task.cancel()
         self.stream_task = None
 
-    def start_stream(self) -> None:
-        """Spustí živý stream pro aktuální zobrazení (předchozí zruší)."""
+    def start_stream(self, ready: asyncio.Event) -> None:
+        """Spustí živý stream pro aktuální zobrazení (předchozí zruší).
+
+        Parametry:
+            ready: stream zapisuje svíčky do grafu až po jeho nastavení (viz consume_stream).
+        """
         self.cancel_stream()
         provider = self.provider
         if provider is None or not provider.supports_stream:
             self.set_badge(False)
             return
-        self.stream_task = asyncio.create_task(self.consume_stream(provider, self.symbol, self.timeframe, self.load_seq))
+        # Dotazy streamu (přihlášení k barům TWS, doplnění díry, polling) ustoupí
+        # v omezovači dotazů stahování historie grafů – stream spuštěný po
+        # náhledu z cache tak nezdrží doplnění nejnovějších svíček
+        with background_requests():
+            self.stream_task = asyncio.create_task(
+                self.consume_stream(provider, self.symbol, self.timeframe, self.load_seq, ready)
+            )
 
     # ---------- kresby a alerty ----------
 

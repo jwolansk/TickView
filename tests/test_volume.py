@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from tickview.logic.cache import KlineCache, fetch_history
-from tickview.logic.volume import candle_volume, merge_volume, volume_fetch_range
+from tickview.logic.volume import candle_volume, merge_volume, volume_fetch_span
 from tickview import providers
 from tickview.providers.base import Candle, DataProvider, StreamStatus
 from tickview.providers.ctrader import ctrader_candidates, resolve_ctrader_symbol
@@ -59,7 +59,7 @@ class MergeTest(unittest.TestCase):
         bars = [_candle(tuesday - 3 * HOUR, 500), _candle(tuesday + DAY - 3 * HOUR, 700)]
         self.assertEqual([c.volume for c in merge_volume(candles, bars, "1D")], [500, 700])
         # Interval barů začíná o den dřív než první svíčka
-        self.assertEqual(volume_fetch_range(candles, "1D"), (tuesday - DAY, tuesday + DAY))
+        self.assertEqual(volume_fetch_span(candles[0].open_time, candles[-1].open_time, "1D"), (tuesday - DAY, tuesday + DAY))
 
     def test_missing_keeps_volume(self) -> None:
         # Svíčka bez barů si nechá původní objem

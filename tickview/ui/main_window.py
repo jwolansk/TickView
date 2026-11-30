@@ -796,10 +796,10 @@ async def _build_index(
             return
         if active() in changed:
             refresh_active_ui()
-        await save_layout()
-        await push_alert_lines()
-        # Grafy se načítají souběžně (každý má vlastní číslo načtení a zámek)
-        await asyncio.gather(*(item.reload_chart() for item in changed))
+        # Grafy se načítají souběžně (každý má vlastní číslo načtení a zámek);
+        # uložení rozložení a čáry alertů na načtení nečekají – načtení jde
+        # první, aby jeho čtení cache nečekalo za zápisem rozložení
+        await asyncio.gather(*(item.reload_chart() for item in changed), save_layout(), push_alert_lines())
 
     async def set_timeframe(value) -> None:
         # Stejná hodnota = jen programové nastavení přepínače (load_symbol,
@@ -814,10 +814,14 @@ async def _build_index(
         changed = [pane for pane in targets if pane.set_timeframe(value)]
         # Neoblíbený timeframe zvolený z nabídky je v liště jen dočasně
         refresh_timeframes()
-        await save_layout()
-        # Tabulka scanneru závisí i na viditelnosti indikátoru na timeframu grafu
-        push_overview(changed)
-        await asyncio.gather(*(pane.reload_chart() for pane in changed if pane.key))
+
+        async def save_and_push_overview() -> None:
+            await save_layout()
+            # Tabulka scanneru závisí i na viditelnosti indikátoru na timeframu grafu
+            push_overview(changed)
+
+        # Uložení rozložení souběžně s načtením grafů (načtení jde první)
+        await asyncio.gather(*(pane.reload_chart() for pane in changed if pane.key), save_and_push_overview())
 
     async def set_chart_type(chart_type: str) -> None:
         # Typ grafu z lišty nebo nabídky (aktivní graf): graf, tlačítka v liště,

@@ -107,6 +107,32 @@ def merge_candle(candles: list["Candle"], candle: "Candle") -> None:
         candles.append(candle)
 
 
+def fresh_tail(shown: list["Candle"], fresh: list["Candle"]) -> Optional[list["Candle"]]:
+    """Konec čerstvě stažených svíček, který stačí doplnit do zobrazených; None = vyměnit celý dataset.
+
+    Doplnění (series.update) stačí, když čerstvé svíčky navazují na
+    zobrazené: začínají nejpozději poslední zobrazenou a v překryvu před ní
+    se se zobrazenými shodují (časy i hodnoty). Vrací svíčky od času poslední
+    zobrazené dál, které jsou nové nebo změněné (prázdný seznam = beze změny).
+
+    Parametry:
+        shown: svíčky v grafu vzestupně (např. náhled z cache).
+        fresh: stažené svíčky vzestupně.
+    """
+    if not shown or not fresh or fresh[0].open_time > shown[-1].open_time:
+        return None
+    last = shown[-1]
+    # Překryv před poslední zobrazenou se musí shodovat svíčku po svíčce
+    older = [candle for candle in fresh if candle.open_time < last.open_time]
+    overlap = [candle for candle in shown[:-1] if candle.open_time >= fresh[0].open_time]
+    if older != overlap:
+        return None
+    return [
+        candle for candle in fresh
+        if candle.open_time > last.open_time or (candle.open_time == last.open_time and candle != last)
+    ]
+
+
 def aggregate_candles(candles: list["Candle"], step_ms: int) -> list["Candle"]:
     """Sloučí kratší svíčky do delšího timeframu (např. 1m → 2m, 5m → 10m).
 

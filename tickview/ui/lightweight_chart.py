@@ -93,18 +93,30 @@ class LightweightChart(ui.element):
             "volume": candle.volume,
         }
 
-    async def set_candles(self, candles: list[Candle], step_ms: int, visible_bars: int = 150) -> None:
+    async def set_candles(
+        self,
+        candles: list[Candle],
+        step_ms: int,
+        visible_bars: int = 150,
+        indicators: dict | None = None,
+        keep_view: bool = False,
+    ) -> None:
         """Nahradí celý dataset grafu (načtení historie).
 
         Parametry:
             candles: svíčky vzestupně podle času.
             step_ms: délka baru timeframu (graf podle ní umisťuje kresby mimo svíčky).
             visible_bars: kolik posledních svíček má být vidět.
+            indicators: úplný payload indikátorů k těmto svíčkám – graf je
+                vykreslí v jednom snímku se svíčkami; None = přijdou zvlášť.
+            keep_view: obnovení dat téhož symbolu – graf zachová posun od
+                pravého okraje a měřítko cenové osy (jinak ukáže konec dat).
         """
         self._call(
             "setCandles",
             [self._candle_payload(candle) for candle in candles],
-            {"visibleBars": visible_bars, "stepSeconds": step_ms // 1000},
+            {"visibleBars": visible_bars, "stepSeconds": step_ms // 1000, "keepView": keep_view},
+            indicators,
         )
 
     async def prepend_candles(self, candles: list[Candle], exhausted: bool) -> None:

@@ -756,6 +756,10 @@ class CTraderProvider(DataProvider):
             )
         return self._volume_symbols[ib_symbol]
 
+    def cached_volume_symbol(self, ib_symbol: str) -> Optional[str]:
+        """Už zjištěný symbol u brokera (viz volume_symbol) bez dotazu na síť; None = neznámý nebo ho broker nemá."""
+        return self._volume_symbols.get(ib_symbol)
+
     async def describe(self, symbol: str) -> dict:
         """Název instrumentu ze seznamu symbolů a broker účtu."""
         item = (await self.client.symbols()).get(symbol) or {}
