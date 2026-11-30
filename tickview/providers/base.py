@@ -4,6 +4,8 @@ import asyncio
 import statistics
 import time as time_module
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import AsyncIterator, Awaitable, Callable, Optional, Union
 
@@ -230,8 +232,28 @@ async def poll_latest_candles(
         await asyncio.sleep(poll_seconds)
 
 
+# Příznak dotazů na pozadí (scanner, alerty): v omezovači dotazů dostanou
+# přednost dotazy grafu; asyncio úlohy vytvořené uvnitř příznak zdědí
+_background_requests: ContextVar[bool] = ContextVar("tickview_background_requests", default=False)
+
+
+@contextmanager
+def background_requests():
+    """Dotazy na zdroje uvnitř bloku jsou dotazy na pozadí (ustoupí dotazům grafu v RateLimiter)."""
+    token = _background_requests.set(True)
+    try:
+        yield
+    finally:
+        _background_requests.reset(token)
+
+
 class RateLimiter:
     """Omezovač dotazů: minimální mezera mezi požadavky + exponenciální čekání po 429.
+
+    Dotazy grafu si slot rezervují hned při volání (souběžné dostanou sloty
+    po sobě). Dotazy na pozadí (background_requests) si slot dopředu
+    nerezervují – čekají, až je slot volný právě teď, takže je každý dotaz
+    grafu předběhne a čeká nejvýš jeden min_interval.
 
     Parametry:
         min_interval: minimální mezera mezi požadavky v sekundách.
@@ -246,6 +268,9 @@ class RateLimiter:
 
     async def acquire(self) -> None:
         """Zablokuje, dokud není povolen další požadavek."""
+        if _background_requests.get():
+            await self._acquire_background()
+            return
         now = time_module.monotonic()
         # Čekáme max(minimální slot, aktuální backoff po 429)
         wait_until = max(self._next_slot, now + self._backoff)
@@ -255,6 +280,20 @@ class RateLimiter:
         delay = wait_until - now
         if delay > 0:
             await asyncio.sleep(delay)
+
+    async def _acquire_background(self) -> None:
+        """Slot pro dotaz na pozadí: čeká, dokud není volný slot hned (po všech rezervacích grafu)."""
+        started = time_module.monotonic()
+        while True:
+            now = time_module.monotonic()
+            # Backoff po 429 se počítá od zavolání jako u dotazů grafu
+            wait_until = max(self._next_slot, started + self._backoff)
+            if wait_until <= now:
+                # Mezi kontrolou a rezervací není await – souběžný čekatel
+                # po probuzení uvidí posunutý slot a čeká dál
+                self._next_slot = now + self._min_interval
+                return
+            await asyncio.sleep(wait_until - now)
 
     def penalize(self, retry_after: Optional[float] = None) -> None:
         """Zvyšuje čekání po chybě 429/5xx; hlavička Retry-After má přednost."""

@@ -29,7 +29,14 @@ from tickview.logic.alerts import (
 )
 from tickview.logic.cache import KlineCache, fetch_recent
 from tickview.providers import get_provider
-from tickview.providers.base import TIMEFRAME_MS, Candle, StreamStatus, merge_candle, utc_now_ms
+from tickview.providers.base import (
+    TIMEFRAME_MS,
+    Candle,
+    StreamStatus,
+    background_requests,
+    merge_candle,
+    utc_now_ms,
+)
 from tickview.services import datafeeds
 from tickview.services.listeners import Listeners
 from tickview.services.notify import send_telegram, send_webhook, telegram_settings
@@ -252,10 +259,12 @@ class AlertEngine(Listeners):
             try:
                 provider = self._provider_lookup(provider_id)
                 if key not in self._candles:
-                    # Historie pro indikátor jednou na stream, dál se doplňuje živými svíčkami
+                    # Historie pro indikátor jednou na stream, dál se doplňuje živými
+                    # svíčkami; stahování na pozadí ustoupí dotazům grafu
                     needed = history_bars(indicator, target["params"])
-                    history = await fetch_recent(provider, self._cache, symbol, timeframe, now_ms,
-                                                 min_count=needed, window_bars=needed)
+                    with background_requests():
+                        history = await fetch_recent(provider, self._cache, symbol, timeframe, now_ms,
+                                                     min_count=needed, window_bars=needed)
                     merge_candle(history, candle)
                     self._candles[key] = history
                     self._candle_limits[key] = max(len(history), needed)

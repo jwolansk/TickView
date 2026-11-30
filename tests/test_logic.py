@@ -1,6 +1,7 @@
 """Testy logické vrstvy a společných částí zdrojů (spuštění: python -m unittest)."""
 
 import asyncio
+import contextlib
 import sqlite3
 import tempfile
 import time
@@ -63,6 +64,7 @@ from tickview.providers.base import (
     RateLimiter,
     StreamStatus,
     aggregate_candles,
+    background_requests,
     poll_latest_candles,
     utc_now_ms,
 )
@@ -591,6 +593,26 @@ class ProvidersBaseTest(unittest.IsolatedAsyncioTestCase):
         stamps.sort()
         self.assertGreaterEqual(stamps[1] - stamps[0], 0.04)
         self.assertGreaterEqual(stamps[2] - stamps[1], 0.04)
+
+    async def test_rate_limiter_prefers_foreground_calls(self) -> None:
+        # Dotazy na pozadí (scanner) čekají ve frontě; dotaz grafu, který přijde
+        # později, je předběhne a čeká nejvýš jeden interval
+        limiter = RateLimiter(min_interval=0.05)
+        order: list[str] = []
+
+        async def call(name: str, background: bool) -> None:
+            with background_requests() if background else contextlib.nullcontext():
+                await limiter.acquire()
+            order.append(name)
+
+        tasks = [asyncio.create_task(call(f"bg{index}", True)) for index in range(4)]
+        await asyncio.sleep(0.01)
+        started = time.monotonic()
+        await call("chart", False)
+        self.assertLess(time.monotonic() - started, 0.08)
+        await asyncio.gather(*tasks)
+        self.assertLessEqual(order.index("chart"), 2)
+        self.assertEqual(sorted(order), ["bg0", "bg1", "bg2", "bg3", "chart"])
 
     async def test_poll_reports_changes_finalization_and_outage(self) -> None:
         responses = [

@@ -143,7 +143,7 @@ from tickview.logic.sessions import (
 from tickview.providers import ALL_PROVIDER_IDS, PROVIDERS, get_provider, provider_code, provider_symbol
 from tickview.providers.alpaca import DEFAULT_ENDPOINT as ALPACA_DEFAULT_ENDPOINT
 from tickview.providers.ctrader import CTraderProvider
-from tickview.providers.base import SymbolInfo, utc_now_ms
+from tickview.providers.base import SymbolInfo, background_requests, utc_now_ms
 from tickview.providers.ibkr import DEFAULT_HOST as IBKR_DEFAULT_HOST
 from tickview.providers.ibkr import IbkrProvider, connection_settings
 from tickview.services.alerts import AlertEngine
@@ -1863,7 +1863,10 @@ async def _build_index(
         for provider_id, symbols in by_provider.items():
             try:
                 provider = get_provider(provider_id)
-                tickers = await provider.tickers(symbols)
+                # Pravidelná obnova cen na pozadí ustoupí dotazům grafu (cTrader
+                # dělá denní historii pro každý symbol přes stejný omezovač)
+                with background_requests():
+                    tickers = await provider.tickers(symbols)
             except Exception as exc:
                 show_status(tr("Ceny watchlistu ({source}) nedostupné: {error}").format(source=provider_id, error=exc), error=True)
                 continue

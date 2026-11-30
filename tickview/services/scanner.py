@@ -34,7 +34,7 @@ from tickview.logic.scanner import (
     symbol_row,
 )
 from tickview.providers import get_provider
-from tickview.providers.base import TIMEFRAME_MS, utc_now_ms
+from tickview.providers.base import TIMEFRAME_MS, background_requests, utc_now_ms
 from tickview.services import datafeeds
 from tickview.services.listeners import Listeners
 
@@ -162,7 +162,9 @@ class ScannerService(Listeners):
         """Přepočítá všechny symboly úlohy a ohlásí výsledek stránkám; vrací výsledek
         (None = úloha byla mezitím odebrána)."""
         async with self._scan_lock:
-            rows = await self._scan_rows(job)
+            # Stahování scanneru ustoupí dotazům grafu (přepnutí symbolu nečeká na frontu scanneru)
+            with background_requests():
+                rows = await self._scan_rows(job)
             state = self._states.get(job["key"])
             # Mezitím odebraná úloha – výsledek zahodíme
             if state is None:
