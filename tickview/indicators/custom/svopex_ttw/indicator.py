@@ -45,15 +45,16 @@ TIMEZONE_OPTIONS = [
 # Výchozí symboly scanneru – symboly 1–37 z Pine skriptu (OANDA) ve zdrojích
 # TickView: forex, kovy, indexová a ropná CFD z cTrader (názvy symbolů brokera
 # Spotware; u jiného cTrader brokera se mohou lišit), Russell 2000 jako ETF IWM
-# z IB (cTrader broker ho nemá; obchoduje se jen 4:00–20:00 New York), bitcoin
-# z Binance; pole 38 je navíc ropa Brent, 39–40 prázdná
+# z Yahoo (cTrader broker ho nemá; funguje bez TWS, obchoduje se jen
+# 4:00–20:00 New York), bitcoin z Binance; pole 38 je navíc ropa Brent,
+# 39–40 prázdná
 DEFAULT_SCAN_SYMBOLS = (
     "ctrader:USTECH100",  # NAS100USD
     "ctrader:XAUUSD",
     "ctrader:EURUSD",
     "ctrader:US30",       # US30USD
     "ctrader:US500",      # SPX500USD
-    "ibkr:IWM",           # US2000USD
+    "yahoo:IWM",          # US2000USD
     "ctrader:GERMANY40",  # DE30EUR
     "ctrader:XTIUSD",     # WTICOUSD
     "ctrader:XAGUSD",

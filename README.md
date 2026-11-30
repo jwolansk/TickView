@@ -126,7 +126,7 @@ v `data_requirements`. Nový indikátor = nový adresář; chyba importu nebo ji
 - `tickview/i18n.py` + `tickview/locales/` – překlady: české texty jsou klíče;
   nové texty vždy přes `tr()` / `N_()`, v JS `tvTr()` se slovníkem `js.py`
   (úplnost hlídá `tools/i18n_check.py`)
-- `tests/` – unit testy
+- `tests/` – unit testy; `CHANGELOG.md` (+ `.en.md`) – změny podle verzí (O aplikaci)
 - `index.html`, `en/`, `site/` – web projektu (aplikace ho nepoužívá)
 
 ## Web projektu (GitHub Pages)

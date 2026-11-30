@@ -1,0 +1,25 @@
+# Changelog
+
+TickView changes by version, newest first. In the app: About → Changelog.
+
+## 0.1.0 (development version)
+
+#### New and changed
+
+- Changelog in the About dialog.
+- Svopex TTW scanner: Russell 2000 (ETF `IWM`) now comes from Yahoo by default
+  instead of IBKR, so it works without a running TWS.
+- Yahoo hourly candles are built from 15m on full hours (native Yahoo candles start at :30).
+- Faster symbol switch: the chart shows cached data at once and fills in the latest candles.
+- Scanner alert before candle close only when the configured threshold is crossed.
+- TPO indicator (Market Profile), FRVP drawing tool and chart snapshot (Download / Copy image).
+- cTrader data source (forex, metals and CFDs with tick volume).
+- Watchlist with sections and colour flags, dark / light / system theme.
+
+#### First version contents
+
+- Charts (11 types, timeframes 1m–1W) and layouts of 1–16 synchronised charts.
+- Data sources Binance, Yahoo, Alpaca, Interactive Brokers and cTrader.
+- 29 built-in indicators, COT report and custom indicators in Python.
+- TradingView-like drawing tools, alerts (Telegram, webhook), scanner and replay.
+- Czech and English interface.

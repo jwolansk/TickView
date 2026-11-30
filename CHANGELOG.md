@@ -1,0 +1,25 @@
+# Seznam změn
+
+Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
+
+## 0.1.0 (vývojová verze)
+
+#### Novinky a změny
+
+- Seznam změn v dialogu O aplikaci.
+- Scanner Svopex TTW: Russell 2000 (ETF `IWM`) se ve výchozím stavu bere z Yahoo
+  místo IBKR, takže funguje i bez spuštěné TWS.
+- Hodinové svíčky Yahoo se skládají z 15m na celé hodiny (Yahoo nativně začíná v :30).
+- Rychlejší přepnutí symbolu: graf ukáže hned data z cache a nejnovější svíčky doplní.
+- Alert scanneru před zavřením svíčky jen při překročení nastaveného prahu.
+- Indikátor TPO (Market Profile), kreslicí nástroj FRVP a snímek grafu (Download / Copy image).
+- Zdroj dat cTrader (forex, kovy a CFD s tick volume).
+- Watchlist se sekcemi a barevnými vlaječkami, motiv tmavý / světlý / podle systému.
+
+#### Obsah první verze
+
+- Grafy (11 typů, timeframy 1m–1W) a rozložení 1–16 grafů se synchronizací.
+- Zdroje dat Binance, Yahoo, Alpaca, Interactive Brokers a cTrader.
+- 29 vestavěných indikátorů, COT report a vlastní indikátory v Pythonu.
+- Kreslicí nástroje jako v TradingView, alerty (Telegram, webhook), scanner a replay.
+- Rozhraní česky i anglicky.

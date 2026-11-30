@@ -19,4 +19,6 @@ EN = {
     "Poslat e-mail": "Send e-mail",
     "Licence": "License",
     "Zavřít": "Close",
+    "Seznam změn": "Changelog",
+    "Seznam změn se nepodařilo načíst.": "The changelog could not be loaded.",
 }

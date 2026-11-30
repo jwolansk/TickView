@@ -1,5 +1,5 @@
-"""Dialog O aplikaci: informace o produktu, autorovi a systému, odkazy na web projektu
-a na hlášení chyb na GitHubu."""
+"""Dialog O aplikaci: informace o produktu, autorovi a systému, odkazy na web projektu,
+na hlášení chyb na GitHubu a na seznam změn podle verzí (CHANGELOG.md)."""
 
 import base64
 import platform
@@ -10,8 +10,8 @@ from importlib.metadata import PackageNotFoundError, version
 from nicegui import ui
 
 from tickview import __version__
-from tickview.config import DATA_DIR
-from tickview.i18n import N_, tr
+from tickview.config import DATA_DIR, PROJECT_ROOT
+from tickview.i18n import N_, get_language, tr
 from tickview.ui.templates import settings_header
 
 # Web projektu (GitHub Pages), zdrojový kód a hlášení chyb
@@ -25,6 +25,10 @@ LICENSE_URL = f"{GITHUB_URL}/blob/main/LICENSE"
 # tlačítka Poslat e-mail v index.html (při změně upravit obojí)
 AUTHOR_URL = "https://svopex.eu"
 CONTACT_EMAIL = base64.b64decode("dWUueGVwb3ZzQHdlaXZrY2l0").decode()[::-1]
+
+# Seznam změn podle verzí v kořeni projektu: česky CHANGELOG.md, ostatní jazyky
+# CHANGELOG.<jazyk>.md (chybí-li, zobrazí se česká verze)
+CHANGELOG_FILE = PROJECT_ROOT / "CHANGELOG.md"
 
 
 def package_version(name: str) -> str:
@@ -58,6 +62,36 @@ def system_rows() -> list[tuple[str, str]]:
     ]
 
 
+def changelog_text(language: str) -> str:
+    """Vrátí seznam změn v Markdownu od první verze (bez nadpisu a úvodu souboru).
+
+    Parametry:
+        language: kód jazyka rozhraní ("cs", "en"); vybírá soubor s překladem.
+    """
+    translated = CHANGELOG_FILE.with_name(f"CHANGELOG.{language}.md")
+    path = translated if translated.exists() else CHANGELOG_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return tr("Seznam změn se nepodařilo načíst.")
+    # Nadpis souboru a úvodní věta jsou jen pro GitHub; dialog má vlastní titulek,
+    # proto se zobrazí až od první sekce verze („## 0.1.0 …“)
+    _, sep, versions = text.partition("\n## ")
+    return f"## {versions}" if sep else text
+
+
+def build_changelog_dialog() -> ui.dialog:
+    """Vytvoří (zavřený) dialog se seznamem změn podle verzí; otevírá se z dialogu O aplikaci."""
+    with ui.dialog() as dialog, ui.card().classes("tv-settings changelog-dialog"):
+        settings_header(dialog, tr("Seznam změn"))
+        with ui.column().classes("changelog-content w-full"):
+            ui.markdown(changelog_text(get_language())).classes("tv-markdown")
+        with ui.row().classes("tv-settings-actions w-full"):
+            ui.space()
+            ui.button(tr("Zavřít"), color=None, on_click=dialog.close).props("flat no-caps").classes("tv-btn-cancel")
+    return dialog
+
+
 def info_table(rows: list[tuple[str, ...]]) -> None:
     """Vykreslí dvousloupcovou tabulku popisků a hodnot (volá se v kontextu stránky).
 
@@ -82,6 +116,8 @@ def build_about_dialog() -> ui.dialog:
 
     Vrací dialog; otevírá se ikonou (i) dole v pravé svislé liště.
     """
+    # Seznam změn je samostatný dialog vedle (ne uvnitř) dialogu O aplikaci
+    changelog_dialog = build_changelog_dialog()
     with ui.dialog() as dialog, ui.card().classes("tv-settings about-dialog"):
         settings_header(dialog, tr("O aplikaci"))
         # Produkt: název, verze, krátký popis a odkaz na web projektu
@@ -97,6 +133,7 @@ def build_about_dialog() -> ui.dialog:
             ui.link(tr("Web projektu"), WEB_URL, new_tab=True).classes("about-link")
             ui.link(tr("Zdrojový kód na GitHubu"), GITHUB_URL, new_tab=True).classes("about-link")
             ui.link(tr("Nahlásit chybu na GitHubu"), ISSUES_URL, new_tab=True).classes("about-link")
+            ui.label(tr("Seznam změn")).classes("about-link").on("click", changelog_dialog.open)
 
         # Autor a licence
         ui.label(tr("Autor a licence")).classes("tv-settings-section")

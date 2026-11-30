@@ -2826,7 +2826,9 @@
   max-width: none;
 }
 
-.ibkr-data-panel {
+/* Posouvaný obsah popupu (záložky IBKR, seznam změn) */
+.ibkr-data-panel,
+.changelog-content {
   max-height: 62vh;
   overflow-y: auto;
 }
@@ -2835,6 +2837,14 @@
 .tv-markdown {
   font-size: 13px;
   line-height: 1.45;
+}
+
+/* Nadpis verze v seznamu změn (## 0.1.0) */
+.tv-markdown h2 {
+  font-size: 17px;
+  font-weight: 700;
+  margin: 4px 0 6px;
+  line-height: 1.3;
 }
 
 .tv-markdown h4 {
@@ -3463,13 +3473,20 @@
   gap: 16px !important;
 }
 
+/* cursor kvůli odkazu bez URL, který otevírá dialog (Seznam změn) */
 .about-link {
   color: #2962ff;
   text-decoration: none;
+  cursor: pointer;
 }
 
 .about-link:hover {
   text-decoration: underline;
+}
+
+/* Popup Seznam změn (obsah se posouvá jako záložky IBKR) */
+.changelog-dialog {
+  width: 640px;
 }
 
 .about-grid {
