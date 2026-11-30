@@ -10,6 +10,7 @@ from unittest import mock
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pandas as pd
 import yaml
 from eventkit import Event
 from types import SimpleNamespace
@@ -701,6 +702,89 @@ class ProviderAvailableTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await provider.available())
         # Zdroje bez trvalého spojení jsou dostupné vždy
         self.assertTrue(await YahooProvider().available())
+
+
+class YahooHistoryTest(unittest.IsolatedAsyncioTestCase):
+    """Yahoo: 1h svíčky na celých hodinách (z 15m) a hranice intraday historie."""
+
+    # Pevná „současnost“: 2026-11-30 21:00 UTC (po zavření burzy v New Yorku)
+    NOW_MS = 1796072400_000
+
+    @staticmethod
+    def frame(times: list[str]) -> pd.DataFrame:
+        # Výstup yf.download: index v čase burzy, ceny podle pořadí svíčky
+        index = pd.DatetimeIndex(times).tz_localize("America/New_York")
+        values = [float(i + 1) for i in range(len(times))]
+        return pd.DataFrame(
+            {"Open": values, "High": values, "Low": values, "Close": values, "Volume": [10.0] * len(times)},
+            index=index,
+        )
+
+    async def test_hour_candles_on_full_hours(self) -> None:
+        # 15m svíčky od otevření 9:30 New York → 1h svíčky 9:00 (jen 9:30–10:00), 10:00, 11:00
+        times = ["2026-11-30 09:30", "2026-11-30 09:45", "2026-11-30 10:00", "2026-11-30 10:15",
+                 "2026-11-30 10:30", "2026-11-30 10:45", "2026-11-30 11:00"]
+        start_ms = 1796043600_000  # 2026-11-30 13:00 UTC
+        with mock.patch("tickview.providers.yahoo.yf.download", return_value=self.frame(times)) as download, \
+                mock.patch("tickview.providers.yahoo.utc_now_ms", return_value=self.NOW_MS), \
+                mock.patch("tickview.providers.base.utc_now_ms", return_value=self.NOW_MS):
+            candles = await YahooProvider().history("AAPL", "1h", start_ms, self.NOW_MS)
+        self.assertEqual(download.call_args.kwargs["interval"], "15m")
+        hour_ms = TIMEFRAME_MS["1h"]
+        # 14:00, 15:00, 16:00 UTC = 9:00, 10:00, 11:00 New York
+        self.assertEqual([c.open_time for c in candles], [1796047200_000, 1796047200_000 + hour_ms,
+                                                          1796047200_000 + 2 * hour_ms])
+        self.assertEqual([(c.open, c.close, c.volume) for c in candles], [(1, 2, 20), (3, 6, 40), (7, 7, 10)])
+
+    async def test_hour_stream_from_one_request(self) -> None:
+        # Rozpracovaná 1h svíčka (10:00–10:30) se složí ze dnešních 15m svíček jediného dotazu
+        times = ["2026-11-30 09:30", "2026-11-30 09:45", "2026-11-30 10:00", "2026-11-30 10:15"]
+        with mock.patch("tickview.providers.yahoo.yf.download", return_value=self.frame(times)) as download:
+            stream = YahooProvider().stream("AAPL", "1h")
+            latest = await anext(stream)
+            await stream.aclose()
+        download.assert_called_once()
+        self.assertEqual((latest.open_time, latest.open, latest.close, latest.volume), (1796050800_000, 3, 4, 20))
+
+    async def test_history_limit(self) -> None:
+        day_ms = TIMEFRAME_MS["1D"]
+        provider = YahooProvider()
+        with mock.patch("tickview.providers.yahoo.yf.download", return_value=pd.DataFrame()) as download, \
+                mock.patch("tickview.providers.yahoo.utc_now_ms", return_value=self.NOW_MS):
+            # Úsek celý starší než 60 dní se vůbec nestahuje
+            self.assertEqual(await provider.history("AAPL", "15m", self.NOW_MS - 100 * day_ms,
+                                                    self.NOW_MS - 90 * day_ms), [])
+            download.assert_not_called()
+            # Úsek přes hranici se stáhne jen od hranice (Yahoo by jinak odmítl celý dotaz)
+            await provider.history("AAPL", "15m", self.NOW_MS - 100 * day_ms, self.NOW_MS)
+            start = download.call_args.kwargs["start"]
+            self.assertEqual(int(start.timestamp() * 1000), self.NOW_MS - 59 * day_ms)
+            # Denní svíčky hranici nemají
+            await provider.history("AAPL", "1D", self.NOW_MS - 1000 * day_ms, self.NOW_MS)
+            start = download.call_args.kwargs["start"]
+            self.assertEqual(int(start.timestamp() * 1000), self.NOW_MS - 1000 * day_ms)
+
+    async def test_old_hour_candles_dropped_from_cache(self) -> None:
+        # Databáze starší verze (user_version 1) s nativními 1h svíčkami Yahoo v :30
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.db"
+            cache = KlineCache(path)
+            await cache.init()
+            for source, timeframe in (("yahoo", "1h"), ("yahoo", "1D"), ("binance", "1h")):
+                await cache.store(source, "AAPL", timeframe, [make_candle(1_800_000)])
+                await cache.add_fetched_range(source, "AAPL", timeframe, 0, 1_800_000)
+            await cache.close()
+            with contextlib.closing(sqlite3.connect(path)) as conn:
+                conn.execute("PRAGMA user_version = 1")
+                conn.commit()
+            cache = KlineCache(path)
+            await cache.init()
+            self.assertEqual(await cache.load("yahoo", "AAPL", "1h"), [])
+            self.assertEqual(await cache.fetched_ranges("yahoo", "AAPL", "1h"), [])
+            # Ostatní timeframy a zdroje zůstanou
+            self.assertEqual(len(await cache.load("yahoo", "AAPL", "1D")), 1)
+            self.assertEqual(len(await cache.load("binance", "AAPL", "1h")), 1)
+            await cache.close()
 
 
 class IbkrStreamTest(unittest.IsolatedAsyncioTestCase):

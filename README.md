@@ -70,8 +70,7 @@ svíčky se doplní ze zdroje. API klíče jsou v `config.yaml` (necommituje se,
 
 ## Zdroje dat
 
-Přehled zdrojů ukáže aplikace po instalaci a kdykoli v Settings → Přehled zdrojů dat.
-Hledání symbolu nabízí jen připojené zdroje (IBKR s běžící TWS, cTrader se spojením).
+Přehled zdrojů: Settings → Přehled zdrojů dat; hledání nabízí jen připojené zdroje.
 
 | Zdroj | Trhy | Živá data | Potřebuje |
 |---|---|---|---|
@@ -82,6 +81,7 @@ Hledání symbolu nabízí jen připojené zdroje (IBKR s běžící TWS, cTrade
 | cTrader | forex, kovy, CFD s tick volume | WebSocket | registrace Open API |
 | CFTC | COT report (týdně) | – | nic (app token volitelně) |
 
+- **Yahoo** – zpoždění ~15 min; 1h se skládá z 15m (celé hodiny), intraday historie ~60 dní.
 - **Alpaca** – klíče v Settings → Alpaca nebo v sekci `alpaca` v `config.yaml`,
   platí po restartu; bez klíčů se zdroj nepřidá.
 - **Interactive Brokers** – výchozí `127.0.0.1:7497`, clientId 30 (obsazený →
