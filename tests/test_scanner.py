@@ -7,6 +7,7 @@ import textwrap
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from tests.test_logic import FakeProvider
@@ -218,19 +219,24 @@ class ScannerLogicTest(unittest.TestCase):
     def test_close_alert_window(self) -> None:
         window = CloseAlertWindow()
         # Mimo prahy nic, 10 min před zavřením první práh, 5 min druhý – každý jednou
-        self.assertIsNone(window.check(100, 12.0, 2, 10, 5))
-        self.assertEqual(window.check(100, 9.8, 2, 10, 5), 10)
-        self.assertIsNone(window.check(100, 9.0, 2, 10, 5))
-        self.assertEqual(window.check(100, 4.9, 2, 10, 5), 5)
-        self.assertIsNone(window.check(100, 1.0, 2, 10, 5))
-        # Bez signálu se nic neposílá; nová svíčka povolí prahy znovu
-        self.assertIsNone(window.check(200, 3.0, 0, 10, 5))
+        self.assertIsNone(window.check(100, 12.0, 10, 5))
+        self.assertEqual(window.check(100, 9.8, 10, 5), 10)
+        self.assertIsNone(window.check(100, 9.0, 10, 5))
+        self.assertEqual(window.check(100, 4.9, 10, 5), 5)
+        self.assertIsNone(window.check(100, 1.0, 10, 5))
+        # Start uprostřed svíčky (už po obou prazích) – nic, ani později na téže svíčce
+        self.assertIsNone(window.check(200, 3.0, 10, 5))
+        self.assertIsNone(window.check(200, 2.0, 10, 5))
+        # Start mezi prahy – první se přeskočí, druhý odejde v nastavený čas
+        self.assertIsNone(window.check(300, 7.0, 10, 5))
+        self.assertEqual(window.check(300, 4.9, 10, 5), 5)
         # Oba prahy najednou (díra mezi kontrolami) = jedna zpráva s prahem 1
-        self.assertEqual(window.check(200, 3.0, 1, 10, 5), 10)
-        self.assertIsNone(window.check(200, 2.0, 1, 10, 5))
-        # commit=False jen zjišťuje
-        self.assertEqual(window.check(300, 4.0, 1, 0, 5, commit=False), 5)
-        self.assertEqual(window.check(300, 4.0, 1, 0, 5), 5)
+        self.assertIsNone(window.check(400, 12.0, 10, 5))
+        self.assertEqual(window.check(400, 3.0, 10, 5), 10)
+        self.assertIsNone(window.check(400, 2.0, 10, 5))
+        # Vypnutý práh 1 (0) – odejde jen práh 2
+        self.assertIsNone(window.check(500, 12.0, 0, 5))
+        self.assertEqual(window.check(500, 4.0, 0, 5), 5)
 
     def test_jobs_from_layout(self) -> None:
         self.assertEqual(parse_symbol("yahoo:EURUSD=X", "binance"), ("yahoo", "EURUSD=X"))
@@ -359,10 +365,29 @@ class ScannerServiceTest(unittest.IsolatedAsyncioTestCase):
         # Bez alertu scanneru na indikátor se nic neposílá
         await self.scanner._check_alert(job)
         self.assertEqual(self.engine.sent, [])
-        # Práh 60 min je vždy splněný – alert odejde jednou za svíčku přes alert scanneru
         self.engine.alerts = {FakeSignals.id: [{"id": 7}]}
-        await self.scanner._check_alert(job)
-        await self.scanner._check_alert(job)
+        results = self.scanner.result(job["key"])
+        step_ms = TIMEFRAME_MS["1h"]
+        bar_close = current_bar_close(results["rows"], step_ms, utc_now_ms())
+
+        async def check_at(minutes_left: float) -> None:
+            # Kontrola alertu v čase před zavřením svíčky (výsledky čerstvé, bez přepočtu)
+            now_ms = bar_close - int(minutes_left * 60_000)
+            results["scanned_at"] = now_ms
+            with patch("tickview.services.scanner.utc_now_ms", return_value=now_ms):
+                await self.scanner._check_alert(job)
+
+        # Po startu uprostřed svíčky (už pod prahem) se nic neposílá
+        await check_at(5)
+        self.assertEqual(self.engine.sent, [])
+        # Na další svíčce odejde alert jen při překročení prahu, jednou za svíčku
+        bar_close += step_ms
+        for row in results["rows"]:
+            if row["last_open"] is not None:
+                row["last_open"] += step_ms
+        await check_at(61)
+        await check_at(59)
+        await check_at(58)
         self.assertEqual(len(self.engine.sent), 1)
         self.assertIn("HIT LONG", self.engine.sent[0]["message"])
         self.assertEqual((self.engine.sent[0]["alert_id"], self.engine.sent[0]["symbol"]), (7, "Scanner Signals"))

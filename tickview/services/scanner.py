@@ -245,15 +245,16 @@ class ScannerService(Listeners):
         config = job["config"]
         alert = config["alert"]
         state = self._states.get(job["key"])
-        # Bez aktivního alertu scanneru na indikátor úlohy není kam zprávu poslat
-        channels = self._alert_engine.alert_call_alerts(job["kind"])
-        if not alert["enabled"] or state is None or state.results is None or not channels:
+        if state is None or state.results is None:
             return
+        # Bez zapnutého alertu a aktivního alertu scanneru na indikátor úlohy není kam zprávu poslat
+        channels = self._alert_engine.alert_call_alerts(job["kind"])
+        active = alert["enabled"] and bool(channels)
         results = state.results
         step_ms = TIMEFRAME_MS[config["timeframe"]]
         now_ms = utc_now_ms()
         bar_close = current_bar_close(results["rows"], step_ms, now_ms)
-        if bar_close <= now_ms and bar_close != state.rescanned_close:
+        if active and bar_close <= now_ms and bar_close != state.rescanned_close:
             # Začala nová svíčka, výsledky jsou z předchozí – přepočet (jednou;
             # při zavřeném trhu nová svíčka nepřibude a přepočítává běžný interval)
             state.rescanned_close = bar_close
@@ -261,19 +262,18 @@ class ScannerService(Listeners):
             if results is None:
                 return
             bar_close = current_bar_close(results["rows"], step_ms, now_ms)
-        minutes_left = (bar_close - now_ms) / 60_000
-        hits = bar_hits(results["rows"], config["strip_prefix"])
-        if state.window.check(bar_close, minutes_left, len(hits), alert["minutes1"], alert["minutes2"],
-                              commit=False) is None:
+        # Okno sleduje čas i bez aktivního alertu, aby po zapnutí neodešel už uplynulý
+        # práh; práh se spotřebuje i bez signálu (pozdější signál zprávu mimo čas nepošle)
+        due = state.window.check(bar_close, (bar_close - now_ms) / 60_000, alert["minutes1"], alert["minutes2"])
+        if not active or due is None:
             return
         if now_ms - results["scanned_at"] > FRESH_RESULTS_S * 1000:
             # Před odesláním čerstvá data (signál na běžící svíčce se mohl změnit)
             results = await self.scan(job)
             if results is None:
                 return
-            hits = bar_hits(results["rows"], config["strip_prefix"])
-        due = state.window.check(bar_close, minutes_left, len(hits), alert["minutes1"], alert["minutes2"])
-        if due is None:
+        hits = bar_hits(results["rows"], config["strip_prefix"])
+        if not hits:
             return
         # Souhrnná zpráva přes každý aktivní alert scanneru (každý má vlastní notifikace)
         message = alert_message(job["title"], config["timeframe"], due, hits)

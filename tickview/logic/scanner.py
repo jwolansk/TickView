@@ -271,41 +271,37 @@ def alert_message(title: str, timeframe: str, minutes: int, hits: list[tuple[str
 
 
 class CloseAlertWindow:
-    """Stav alertu před zavřením svíčky: každý ze dvou prahů nejvýš jednou za svíčku.
+    """Stav alertu před zavřením svíčky: práh odejde jen ve chvíli, kdy ho čas
+    mezi dvěma kontrolami téže svíčky překročí.
 
-    Při přechodu na novou svíčku se oba prahy povolí znovu (jako varip proměnné v Pine).
+    Každý práh se tak na svíčce překročí nejvýš jednou a na nové svíčce znovu
+    (jako varip proměnné v Pine). Při prvním pohledu na svíčku (start aplikace,
+    přidání indikátoru) se nic neposílá – už uplynulý práh neodejde mimo nastavený čas.
     """
 
     def __init__(self) -> None:
         self.bar_close: Optional[int] = None
-        self.sent1 = False
-        self.sent2 = False
+        self.minutes_left: Optional[float] = None
 
-    def check(self, bar_close: int, minutes_left: float, hit_count: int, minutes1: int, minutes2: int,
-              commit: bool = True) -> Optional[int]:
-        """Má se teď poslat alert? Vrací práh (minuty) do textu zprávy, nebo None.
+    def check(self, bar_close: int, minutes_left: float, minutes1: int, minutes2: int) -> Optional[int]:
+        """Zapamatuje si kontrolu a vrátí překročený práh (minuty) do textu zprávy, nebo None.
 
-        Oba prahy jsou nezávislé; když se na jedné kontrole překročí oba,
-        odejde jen jedna zpráva (s prahem 1).
+        Oba prahy jsou nezávislé; když se mezi kontrolami překročí oba,
+        vrací se jen práh 1 (jedna zpráva).
 
         Parametry:
             bar_close: zavření běžící svíčky (ms UTC).
             minutes_left: zbývající minuty do zavření.
-            hit_count: počet trhů se signálem na běžící svíčce.
             minutes1, minutes2: prahy v minutách (0 = vypnuto).
-            commit: False = jen zjistit, nic si nepamatovat.
         """
-        if bar_close != self.bar_close:
-            # Nová svíčka – oba prahy se povolí znovu
-            self.bar_close = bar_close
-            self.sent1 = self.sent2 = False
-        if hit_count <= 0 or minutes_left < 0:
+        # Zbývající minuty z minulé kontroly téže svíčky (None = svíčka je pro okno nová)
+        previous = self.minutes_left if bar_close == self.bar_close else None
+        self.bar_close, self.minutes_left = bar_close, minutes_left
+        if previous is None or minutes_left < 0:
             return None
-        send1 = minutes1 > 0 and not self.sent1 and minutes_left <= minutes1
-        send2 = minutes2 > 0 and not self.sent2 and minutes_left <= minutes2
-        if not (send1 or send2):
-            return None
-        if commit:
-            self.sent1 = self.sent1 or send1
-            self.sent2 = self.sent2 or send2
-        return minutes1 if send1 else minutes2
+        # Práh leží mezi minulou a touto kontrolou
+        if 0 < minutes1 and minutes_left <= minutes1 < previous:
+            return minutes1
+        if 0 < minutes2 and minutes_left <= minutes2 < previous:
+            return minutes2
+        return None
