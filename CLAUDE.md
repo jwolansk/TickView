@@ -13,5 +13,14 @@
 - Seznam změn `CHANGELOG.md` (česky) a `CHANGELOG.en.md` (anglicky, obsah 1:1)
   zobrazuje aplikace v dialogu O aplikaci → Seznam změn. Každou změnu viditelnou
   pro uživatele zapiš stručně (jedna odrážka) do obou souborů pod aktuální verzi
-  (`__version__` v `tickview/__init__.py`) ve stejném commitu. Nová verze = nová
-  sekce `## <verze>` nahoře, zvýšení `__version__` a `softwareVersion` na webu.
+  (`__version__` v `tickview/__init__.py`) ve stejném commitu.
+
+## Číslo verze
+
+- Každý commit se změnou viditelnou pro uživatele zvyšuje číslo verze
+  v `tickview/__init__.py` (`__version__`): oprava nebo drobná úprava = patch
+  (0.1.0 → 0.1.1), nová funkce = minor (0.1.1 → 0.2.0). Commit bez viditelné
+  změny (refaktoring, testy, dokumentace) verzi nemění.
+- Nová verze = nová sekce `## <verze>` nahoře v obou changelozích (pod ní
+  odrážky změn) a stejná hodnota `softwareVersion` v JSON-LD v `index.html`
+  i `en/index.html`.
