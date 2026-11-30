@@ -509,7 +509,11 @@ class OverviewTest(unittest.TestCase):
         # Chybné symboly se při „jen se signálem“ sloučí do jednoho řádku
         broken = [error_row("ibkr", "EUR.USD", "TWS neběží"), error_row("ibkr", "GBP.USD", "TWS neběží")]
         summary = overview_payload(job, {"rows": rows + broken, "scanned_at": 1})["rows"]
-        self.assertEqual(summary[-1], {"symbol": "2 symboly bez dat", "text": "chyba", "kind": "error"})
+        self.assertEqual(summary[-1], {"symbol": "EUR.USD, GBP.USD bez dat", "text": "chyba", "kind": "error"})
+        # Víc chybných symbolů než ERROR_NAMES_MAX = první jménem, zbytek počtem
+        many = broken + [error_row("ibkr", name, "TWS neběží") for name in ("AUD.USD", "NZD.USD", "USD.JPY")]
+        summary = overview_payload(job, {"rows": rows + many, "scanned_at": 1})["rows"]
+        self.assertEqual(summary[-1], {"symbol": "EUR.USD, GBP.USD, AUD.USD +2 bez dat", "text": "chyba", "kind": "error"})
         off = {**job, "config": {**job["config"], "position": "off"}}
         self.assertIsNone(overview_payload(off, None))
 

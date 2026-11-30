@@ -19,6 +19,9 @@ from tickview.indicators.api import SCANNER_SYMBOLS, split_symbol
 from tickview.indicators.registry import get_indicator
 from tickview.logic.styles import normalize_indicator_style, timeframe_visible
 
+# Kolik chybných symbolů se ve sloučeném řádku tabulky vypíše jménem (zbytek jen počtem)
+ERROR_NAMES_MAX = 3
+
 
 def parse_symbol(text: str, default_source: str) -> Optional[tuple[str, str]]:
     """Symbol ze vstupu scanneru jako (zdroj, symbol); prázdný vstup = None.
@@ -211,10 +214,14 @@ def overview_payload(job: dict, results: Optional[dict], progress: Optional[tupl
             for row in visible_rows(results["rows"], config["only_hits"])
         ]
         # Při „jen se signálem“ se chybné symboly (např. neběžící TWS) sloučí do
-        # jednoho řádku, aby nezahltily tabulku
-        errors = sum(1 for row in results["rows"] if row.get("error"))
-        if config["only_hits"] and errors:
-            symbols = plural(errors, N_("symbol"), N_("symboly"), N_("symbolů"))
+        # jednoho řádku, aby nezahltily tabulku; prvních pár se vypíše jménem,
+        # zbytek počtem („A, B, C +4“)
+        errors = ([row_label(row, config["strip_prefix"]) for row in results["rows"] if row.get("error")]
+                  if config["only_hits"] else [])
+        if errors:
+            symbols = ", ".join(errors[:ERROR_NAMES_MAX])
+            if len(errors) > ERROR_NAMES_MAX:
+                symbols += f" +{len(errors) - ERROR_NAMES_MAX}"
             rows.append({"symbol": tr("{symbols} bez dat").format(symbols=symbols), "text": tr("chyba"), "kind": "error"})
         if not rows:
             note = tr("žádný signál")
