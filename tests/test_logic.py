@@ -1194,6 +1194,34 @@ class StylesTest(unittest.TestCase):
         self.assertEqual(normalize_chart_type("heikin"), "heikin")
         self.assertEqual(normalize_chart_type("renko"), "candles")
 
+    def test_fib_style(self) -> None:
+        # Tovární Fibonacci: šedá přerušovaná trendová čára, 24 úrovní, výchozí zapnuté podle druhu
+        fib = normalize_drawing_style(None, "fib")
+        self.assertEqual(fib["color"], "#787b86")
+        self.assertEqual(fib["options"]["lineStyle"], "dashed")
+        levels = fib["options"]["levels"]
+        self.assertEqual(len(levels), 24)
+        self.assertEqual([level["value"] for level in levels if level["visible"]], [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1])
+        ext = normalize_drawing_style(None, "fibext")["options"]["levels"]
+        self.assertEqual([level["value"] for level in ext if level["visible"]], [0, 0.618, 1, 1.618, 2.618])
+        # Uložené úrovně: neplatná hodnota a barva = výchozí pozice, chybějící pozice doplněné
+        options = normalize_drawing_style(
+            {"options": {
+                "levels": [{"value": "0.666", "color": "x", "visible": True}, {"value": 1e9, "visible": False}],
+                "extend": "both", "backgroundTransparency": 150, "levelsFormat": "nope", "levelsWidth": True,
+            }},
+            "fib",
+        )["options"]
+        self.assertEqual(options["levels"][0], {"value": 0.666, "color": "#787b86", "visible": True})
+        self.assertEqual(options["levels"][1], {"value": 0.236, "color": "#f23645", "visible": False})
+        self.assertEqual(len(options["levels"]), 24)
+        self.assertEqual(options["extend"], "both")
+        self.assertEqual(options["backgroundTransparency"], 100)
+        self.assertEqual(options["levelsFormat"], "values")
+        self.assertEqual(options["levelsWidth"], 1)
+        # Jiné kresby Fibonacci volby nemají
+        self.assertNotIn("levels", normalize_drawing_style(None, "trend")["options"])
+
     def test_favorite_tools(self) -> None:
         allowed = ["cursor", "trend", "hline", "fib"]
         # Pořadí podle lišty, neznámé a duplicitní režimy vynechány

@@ -2,6 +2,12 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.2.0
+
+- Fibonacci retracement and extension Settings like in TradingView: trend line,
+  24 levels with custom value and colour, extend, background, Reverse, prices
+  and level labels (values / percents, placement) and a Coordinates tab (price, bar).
+
 ## 0.1.0 (development version)
 
 #### New and changed

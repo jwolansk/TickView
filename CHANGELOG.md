@@ -2,6 +2,12 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.2.0
+
+- Settings Fibonacci retracement a extension jako v TradingView: trendová čára,
+  24 úrovní s vlastní hodnotou a barvou, prodloužení, pozadí, Reverse, ceny
+  a popisky úrovní (hodnoty / procenta, umístění) a záložka Coordinates (cena, bar).
+
 ## 0.1.0 (vývojová verze)
 
 #### Novinky a změny

@@ -14,15 +14,16 @@ class PlotStyleButton(ValueElement[dict], component="plot_style_button.js"):
     Parametry:
         value: počáteční hodnota.
         title: tooltip tlačítka.
+        widths: nabízené tloušťky čáry (výchozí PLOT_WIDTHS výstupů indikátorů).
     """
 
     VALUE_PROP = "value"
 
-    def __init__(self, value: dict, *, title: str | None = None) -> None:
+    def __init__(self, value: dict, *, title: str | None = None, widths=PLOT_WIDTHS) -> None:
         # Posuvník průhlednosti posílá změny průběžně – do Pythonu nejvýš 20× za s
         super().__init__(value=dict(value), on_value_change=None, throttle=0.05)
         # Volby panelu Thickness a Line style
-        self._props["widths"] = list(PLOT_WIDTHS)
+        self._props["widths"] = list(widths)
         self._props["lineStyles"] = list(PLOT_LINE_STYLES)
         if title:
             self._props["title"] = title

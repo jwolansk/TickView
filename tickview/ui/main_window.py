@@ -103,6 +103,7 @@ from tickview.logic.styles import (
     DEFAULT_TEXT_BORDER,
     DRAWING_LINE_STYLES,
     DRAWING_LINE_WIDTHS,
+    FIB_KINDS,
     FRVP_KIND,
     LABEL_H_ALIGNS,
     LABEL_KINDS,
@@ -154,6 +155,7 @@ from tickview.ui.about_dialog import build_about_dialog
 from tickview.ui.chart_pane import ChartPane
 from tickview.ui.color_button import ColorButton
 from tickview.ui.dialog_preview import DialogPreview
+from tickview.ui.fib_fields import FibFields
 from tickview.ui.frvp_fields import FrvpFields
 from tickview.ui.ibkr_data_dialog import build_ibkr_data_dialog
 from tickview.ui.icons import ICONS, svg
@@ -1362,6 +1364,8 @@ async def _build_index(
         rect_extend_right.value = bool(options.get("extendRight"))
         if kind == FRVP_KIND:
             frvp_fields.fill(options)
+        if kind in FIB_KINDS:
+            fib_fields.fill(style["color"], options)
         if kind in POSITION_KINDS:
             position_account.value = options["accountSize"]
             position_risk.value = options["risk"]
@@ -1380,9 +1384,14 @@ async def _build_index(
         is_text = current["kind"] == "text"
         # Písmo z dialogu Text, u čar a obdélníku ze záložky Text popisku
         is_label = current["kind"] in LABEL_KINDS
+        color = text_color.value if is_text else drawing_color.value
+        # Fibonacci: barva, šířka a styl trendové čáry a úrovně ze záložky Style
+        fib_options: dict = {}
+        if current["kind"] in FIB_KINDS:
+            color, fib_options = fib_fields.values()
         return normalize_drawing_style(
             {
-                "color": text_color.value if is_text else drawing_color.value,
+                "color": color,
                 "options": {
                     "width": drawing_width.value,
                     "lineStyle": drawing_style.value,
@@ -1409,6 +1418,8 @@ async def _build_index(
                     "lotSize": position_lot.value,
                     # Volby FRVP (jejich Extend Right přepíše prodloužení obdélníku)
                     **(frvp_fields.values() if current["kind"] == FRVP_KIND else {}),
+                    # Volby Fibonacci (přepíší šířku a styl čáry hodnotami trendové čáry)
+                    **fib_options,
                 },
             },
             current["kind"],
@@ -1455,7 +1466,7 @@ async def _build_index(
             digits = max(0, min(8, int(decimals)))
         except (TypeError, ValueError):
             digits = 2
-        for field in (position_entry, position_target, position_stop):
+        for field in (position_entry, position_target, position_stop, *fib_fields.price_fields):
             field.format = f"%.{digits}f"
             field.props(f"step={10 ** -digits:.{digits}f}")
         return digits
@@ -1466,16 +1477,21 @@ async def _build_index(
         is_position = kind in POSITION_KINDS
         is_text = kind == "text"
         is_frvp = kind == FRVP_KIND
+        is_fib = kind in FIB_KINDS
         drawing_settings_title.text = title
         style_tab.props(f'label="{"Text" if is_text else "Inputs" if is_position or is_frvp else "Style"}"')
         drawing_tabs.value = style_tab
         label_tab.set_visibility(kind in LABEL_KINDS)
-        # FRVP: Inputs na první záložce, vlastní Style a Coordinates
+        # FRVP: Inputs na první záložce, vlastní Style a Coordinates (bary rozsahu)
         frvp_input_fields.set_visibility(is_frvp)
         frvp_style_tab.set_visibility(is_frvp)
-        frvp_coords_tab.set_visibility(is_frvp)
+        frvp_coords_fields.set_visibility(is_frvp)
+        # Fibonacci: vlastní Style (trendová čára, úrovně) a Coordinates (cena, bar)
+        fib_style_fields.set_visibility(is_fib)
+        fib_coords_fields.set_visibility(is_fib)
+        coords_tab.set_visibility(is_frvp or is_fib)
         text_fields.set_visibility(is_text)
-        line_fields.set_visibility(kind not in NO_LINE_KINDS and not is_position)
+        line_fields.set_visibility(kind not in NO_LINE_KINDS and not is_position and not is_fib)
         rect_fields.set_visibility(kind == "rect")
         position_fields.set_visibility(is_position)
         sticker_note.set_visibility(kind == "sticker")
@@ -1512,11 +1528,16 @@ async def _build_index(
             position_entry.value = round(points[0]["price"], digits)
             position_target.value = round(points[1]["price"], digits)
             position_stop.value = round(points[2]["price"], digits)
+        # Čísla barů bodů (záložka Coordinates FRVP a Fibonacci) spočítal graf
+        bars = payload.get("bars")
+        state["drawing_settings"]["bars"] = bars
         if kind == FRVP_KIND:
-            # Čísla barů rozsahu (záložka Coordinates) spočítal graf
-            bars = payload.get("bars")
-            state["drawing_settings"]["bars"] = bars
             frvp_fields.fill_bars(bars)
+        if kind in FIB_KINDS:
+            # Ceny bodů s přesností instrumentu (zobrazené ceny pro porovnání při Ok)
+            digits = set_price_decimals(payload.get("decimals"))
+            fib_fields.fill_coordinates(points, bars, digits)
+            state["drawing_settings"]["prices"] = [round(point["price"], digits) for point in points[:2]]
         drawing_text.value = payload.get("text") or ""
         label_text.value = payload.get("text") or ""
         await show_drawing_dialog(kind, DRAWING_LABELS.get(kind, kind))
@@ -1542,6 +1563,29 @@ async def _build_index(
         # Alert na kresbu si změnu (posun / smazání) načte znovu
         alert_engine.drawing_changed(int(drawing_id))
         await refresh_symbol_drawings(pane, skip=skip)
+
+    async def coordinate_points(
+        pane: ChartPane, current: dict, bars: list[int], prices: list[float] | None = None
+    ) -> list[dict] | None:
+        # Dva body kresby ze záložky Coordinates (FRVP, Fibonacci): změněné bary
+        # převede graf na časy; ceny z dialogu (prices None = beze změny),
+        # nezměněná cena zůstane přesná (pole ukazuje zaokrouhlenou);
+        # None = převod selhal (upozornění už zobrazené)
+        times = [point["time"] for point in current["points"][:2]]
+        if bars != current.get("bars"):
+            converted = await pane.chart.bars_to_times(bars)
+            if not isinstance(converted, list) or len(converted) != 2 or len(current["points"]) < 2:
+                ui.notify(tr("Bary bodů nelze převést na čas (graf nemá data)."), type="warning")
+                return None
+            times = [int(time) for time in converted]
+        shown = current.get("prices")
+        return [
+            {
+                "time": time,
+                "price": point["price"] if prices is None or (shown and prices[index] == shown[index]) else prices[index],
+            }
+            for index, (time, point) in enumerate(zip(times, current["points"]))
+        ]
 
     async def submit_drawing_settings() -> None:
         # Uloží nastavení kresby do databáze (nový text vytvoří) a promítne ho do grafů
@@ -1574,11 +1618,20 @@ async def _build_index(
                 ui.notify(tr("Zadejte čísla barů rozsahu."), type="warning")
                 return
             if bars != current.get("bars"):
-                times = await pane.chart.bars_to_times(bars)
-                if not isinstance(times, list) or len(times) != 2 or len(current["points"]) < 2:
-                    ui.notify(tr("Bary rozsahu nelze převést na čas (graf nemá data)."), type="warning")
+                points = await coordinate_points(pane, current, bars)
+                if points is None:
                     return
-                points = [{"time": int(time), "price": point["price"]} for time, point in zip(times, current["points"])]
+        # Fibonacci: změněné ceny nebo bary bodů (Coordinates)
+        if kind in FIB_KINDS:
+            coordinates = fib_fields.coordinates()
+            if coordinates is None:
+                ui.notify(tr("Zadejte ceny a čísla barů obou bodů."), type="warning")
+                return
+            prices, bars = coordinates
+            if (prices, bars) != (current.get("prices"), current.get("bars")) and len(current["points"]) >= 2:
+                points = await coordinate_points(pane, current, bars, prices)
+                if points is None:
+                    return
         drawing_preview.confirm()
         drawing_settings_dialog.close()
         if current["id"] is None:
@@ -4149,7 +4202,7 @@ async def _build_index(
             style_tab = ui.tab("style", label="Style")
             label_tab = ui.tab("label", label="Text")
             frvp_style_tab = ui.tab("frvp_style", label="Style")
-            frvp_coords_tab = ui.tab("coords", label="Coordinates")
+            coords_tab = ui.tab("coords", label="Coordinates")
             visibility_tab = ui.tab("visibility", label="Visibility")
         with ui.tab_panels(drawing_tabs, value=style_tab).props("animated=false").classes("tv-tab-panels w-full"):
             with ui.tab_panel(style_tab).classes("tv-tab-panel"):
@@ -4206,10 +4259,15 @@ async def _build_index(
                 # FRVP: Inputs (řádky, druh objemu, Value Area)
                 frvp_fields = FrvpFields()
                 frvp_input_fields = frvp_fields.build_inputs()
+                # Fibonacci: trendová čára, úrovně, pozadí a popisky
+                fib_fields = FibFields()
+                fib_style_fields = fib_fields.build_style()
             with ui.tab_panel(frvp_style_tab).classes("tv-tab-panel"):
                 frvp_fields.build_style()
-            with ui.tab_panel(frvp_coords_tab).classes("tv-tab-panel"):
-                frvp_fields.build_coordinates()
+            with ui.tab_panel(coords_tab).classes("tv-tab-panel"):
+                # Coordinates: bary rozsahu FRVP, cena a bar bodů Fibonacci
+                frvp_coords_fields = frvp_fields.build_coordinates()
+                fib_coords_fields = fib_fields.build_coordinates()
             with ui.tab_panel(label_tab).classes("tv-tab-panel"):
                 # Popisek čáry / obdélníku (jako v TradingView): barva, velikost,
                 # tučné, kurzíva, obsah a zarovnání vůči čáře

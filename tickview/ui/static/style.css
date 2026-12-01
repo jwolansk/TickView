@@ -2660,6 +2660,74 @@
   margin-left: -8px;
 }
 
+/* Záložka Style Fibonacci kreseb jako v TradingView: dlouhý seznam úrovní
+   se posouvá uvnitř dialogu, popisky řádků mají stejnou šířku */
+.fib-fields {
+  max-height: 62vh;
+  overflow-y: auto;
+  flex-wrap: nowrap;
+  padding-right: 6px;
+}
+
+.fib-label {
+  flex: 0 0 120px;
+  width: 120px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* Zaškrtávátko je posunuté o -8 px (param-check) – širší sloupec zarovná prvky za ním */
+.param-check.fib-label {
+  flex-basis: 128px;
+  width: 128px;
+}
+
+.fib-select {
+  flex: 0 0 120px;
+  width: 120px;
+}
+
+/* Úrovně ve dvou sloupcích: zaškrtnutí, hodnota, barva */
+.fib-levels-grid {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto 1fr auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 8px;
+  padding: 4px 0;
+}
+
+.fib-level-check {
+  padding: 0 4px 0 2px;
+}
+
+/* Kompaktní pole hodnot úrovní (24 řádků se má vejít bez dlouhého posouvání) */
+.fib-level-value {
+  min-width: 0;
+}
+
+.fib-level-value .q-field__control,
+.fib-level-value .q-field__native {
+  min-height: 32px;
+  height: 32px;
+}
+
+.fib-transparency {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Záložka Coordinates: cena a číslo baru bodu vedle sebe */
+.fib-coord-price {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fib-coord-bar {
+  flex: 0 0 90px;
+  width: 90px;
+}
+
 /* Vlastní indikátor, který se nenačetl (chyba v souboru) */
 .ind-error {
   color: #ef5350;

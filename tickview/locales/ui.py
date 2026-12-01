@@ -42,6 +42,9 @@ EN = {
     "Webhook URL (prázdné = neposílat)": "Webhook URL (empty = don't send)",
     # Pole stylu výstupů indikátoru (plot_style_fields.py)
     "{name} – barva a čára": "{name} – color and line",
+    # Pole Fibonacci kreseb (fib_fields.py)
+    "Barva úrovně": "Level color",
+    "Průhlednost pozadí (%)": "Background transparency (%)",
     # Předplatná dat IBKR (ibkr_data_dialog.py)
     "Předplatná dat Interactive Brokers": "Interactive Brokers data subscriptions",
     "Co si u IB předplatit pro živá data. Ceny pro neprofesionálního uživatele (NP), stav k listopadu 2026.": (

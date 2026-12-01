@@ -28,10 +28,9 @@ window.TickViewChart = (function () {
   const SELECTION_MARKER_RADIUS = 3.5;
   const HANDLE_COLOR = '#2962ff';
 
-  // Úrovně Fibonacci retracementu
-  const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
-  // Úrovně Fibonacci extension (za první bod včetně 1.618 a 2.618)
-  const FIBEXT_LEVELS = [0, 0.618, 1, 1.618, 2.618];
+  // Fibonacci retracement a extension (úrovně a vzhled ve volbách kresby,
+  // výchozí hodnoty normalizuje Python – normalize_fib_options)
+  const FIB_KINDS = { fib: true, fibext: true };
 
   // Kolik svíček od levého okraje dat stačí k vyžádání starší historie
   const OLDER_THRESHOLD_BARS = 30;
@@ -1545,8 +1544,8 @@ window.TickViewChart = (function () {
       points: drawing.points,
       // Přesnost cen instrumentu (zaokrouhlení cen pozice v dialogu)
       decimals: s.priceDecimals || 2,
-      // FRVP: čísla barů rozsahu pro záložku Coordinates
-      bars: isFrvp(drawing) ? frvpBars(s, drawing) : null,
+      // FRVP a Fibonacci: čísla barů bodů pro záložku Coordinates
+      bars: isFrvp(drawing) || isFib(drawing) ? drawingBars(s, drawing) : null,
     });
   }
 
@@ -4137,19 +4136,14 @@ window.TickViewChart = (function () {
           x >= box.left - threshold && x <= box.right + threshold &&
           y >= box.top - threshold && y <= box.bottom + threshold
         ) return i;
-      } else if (drawing.kind === 'fib' || drawing.kind === 'fibext') {
-        // Pás mezi krajními úrovněmi (čáry úrovní i prostor mezi nimi)
+      } else if (isFib(drawing)) {
+        // Pás mezi krajními úrovněmi (čáry úrovní i prostor mezi nimi);
+        // prodloužené úrovně sahají až k okraji grafu (nekonečno stačí)
         if (points.length < 2) continue;
-        const [a, b] = points;
-        const x1 = Math.min(a.x, b.x);
-        const x2 = Math.max(a.x, b.x);
-        // Úrovně jsou seřazené vzestupně – krajní jsou první a poslední
-        const levels = fibLevels(drawing.kind);
-        const yA = b.y + (a.y - b.y) * levels[0];
-        const yB = b.y + (a.y - b.y) * levels[levels.length - 1];
+        const box = fibBounds(s, drawing, points[0], points[1], Infinity, true);
         if (
-          x >= x1 - threshold && x <= x2 + threshold &&
-          y >= Math.min(yA, yB) - threshold && y <= Math.max(yA, yB) + threshold
+          x >= box.left - threshold && x <= box.right + threshold &&
+          y >= box.top - threshold && y <= box.bottom + threshold
         ) return i;
       } else if (drawing.kind === 'brush') {
         for (let k = 1; k < points.length; k++) {
@@ -4294,7 +4288,7 @@ window.TickViewChart = (function () {
     // x kotvy textu a horní hrana bloku řádků (u čáry v natočených souřadnicích)
     let x;
     let top;
-    const geometry = labelGeometry(drawing, pixels, options, vAlign, paneWidth, paneHeight);
+    const geometry = labelGeometry(s, drawing, pixels, options, vAlign, paneWidth, paneHeight);
     if (geometry.box) {
       // Ohraničení: uvnitř (obdélník) se text drží u hrany uvnitř, jinak nad
       // horní / pod dolní hranou (posun o výšku textu ven)
@@ -4318,7 +4312,7 @@ window.TickViewChart = (function () {
 
   // Kde se kreslí popisek kresby (pixely plátna): {segment: [začátek, konec]}
   // u čar, {box, inside} u kreseb s plošným ohraničením
-  function labelGeometry(drawing, pixels, options, vAlign, paneWidth, paneHeight) {
+  function labelGeometry(s, drawing, pixels, options, vAlign, paneWidth, paneHeight) {
     const kind = drawing.kind;
     const p = pixels[0];
     if (kind === 'hline' || kind === 'cross') return { segment: [{ x: 0, y: p.y }, { x: paneWidth, y: p.y }] };
@@ -4327,14 +4321,8 @@ window.TickViewChart = (function () {
     if (kind === 'rect') return { box: rectBounds(pixels[0], pixels[1], options, paneWidth), inside: true };
     // Štětec: ohraničení všech bodů tahu
     if (kind === 'brush') return { box: pointsBounds(pixels), inside: false };
-    if (kind === 'fib' || kind === 'fibext') {
-      // Fibonacci: šířka mezi body, výška od nejvyšší po nejnižší úroveň
-      // (úrovně jsou seřazené, krajní jsou první a poslední)
-      const [a, b] = pixels;
-      const levels = fibLevels(kind);
-      const levelY = (level) => b.y + (a.y - b.y) * level;
-      return { box: pointsBounds([{ x: a.x, y: levelY(levels[0]) }, { x: b.x, y: levelY(levels[levels.length - 1]) }]), inside: false };
-    }
+    // Fibonacci: šířka mezi body, výška od nejvyšší po nejnižší úroveň
+    if (isFib(drawing)) return { box: fibBounds(s, drawing, pixels[0], pixels[1], paneWidth, false), inside: false };
     if (kind === 'channel' && pixels.length > 2) {
       // Kanál: popisek nad horní čarou, pod dolní čarou, uprostřed na ose
       // (druhá čára je posunutá o kolmou složku vektoru k třetímu bodu)
@@ -4370,9 +4358,131 @@ window.TickViewChart = (function () {
     return { x: nx * perp, y: ny * perp };
   }
 
-  // Úrovně Fibonacci retracementu / extension podle druhu kresby
-  function fibLevels(kind) {
-    return kind === 'fibext' ? FIBEXT_LEVELS : FIB_LEVELS;
+  function isFib(drawing) {
+    return !!drawing && !!FIB_KINDS[drawing.kind];
+  }
+
+  // Zobrazené úrovně seřazené vzestupně [{value, color}]; „Use one color“
+  // dá všem úrovním jednu barvu. Bez úrovní ve volbách (výchozí styl ještě
+  // nedorazil) jen 0 a 1 v barvě kresby
+  function fibLevelList(options, color) {
+    const levels = Array.isArray(options.levels)
+      ? options.levels.filter((level) => level && level.visible && Number.isFinite(Number(level.value)))
+      : [{ value: 0, color: color }, { value: 1, color: color }];
+    return levels
+      .map((level) => ({ value: Number(level.value), color: options.useOneColor ? options.oneColor || color : level.color || color }))
+      .sort((a, b) => a.value - b.value);
+  }
+
+  // Poloha úrovně mezi body (pixely y nebo cena): úroveň 0 je u druhého
+  // bodu, 1 u prvního (jako v TradingView); Reverse pořadí prohodí
+  function fibValueAt(first, second, level, reverse) {
+    return reverse ? first + (second - first) * level : second + (first - second) * level;
+  }
+
+  // Vodorovný rozsah čar úrovní: mezi body, prodloužený (Extend) až k okraji grafu
+  function fibSpan(p1, p2, extend, paneWidth) {
+    return {
+      left: extend === 'left' || extend === 'both' ? 0 : Math.min(p1.x, p2.x),
+      right: extend === 'right' || extend === 'both' ? paneWidth : Math.max(p1.x, p2.x),
+    };
+  }
+
+  // Ohraničení Fibonacci kresby v pixelech {left, right, top, bottom}: výška
+  // od nejvyšší po nejnižší zobrazenou úroveň (bez úrovní mezi body), šířka
+  // mezi body; withExtend = včetně prodloužení k okraji (výběr kresby)
+  function fibBounds(s, drawing, p1, p2, paneWidth, withExtend) {
+    const options = drawingOptions(s, drawing);
+    const levels = fibLevelList(options, drawing.color);
+    const values = levels.length ? [levels[0].value, levels[levels.length - 1].value] : [0, 1];
+    const ys = values.map((value) => fibValueAt(p1.y, p2.y, value, options.reverse));
+    const span = fibSpan(p1, p2, withExtend ? options.extend : 'none', paneWidth);
+    return { left: span.left, right: span.right, top: Math.min(...ys), bottom: Math.max(...ys) };
+  }
+
+  // Popisek úrovně: hodnota (Levels – číslo nebo procenta) a cena (Prices)
+  function fibLabelText(s, value, price, options) {
+    const parts = [];
+    if (options.levelLabels !== false) {
+      // Nejvýš 4 desetinná místa bez koncových nul (0.618, 61.8%)
+      const number = options.levelsFormat === 'percents' ? value * 100 : value;
+      parts.push(String(Number(number.toFixed(4))) + (options.levelsFormat === 'percents' ? '%' : ''));
+    }
+    if (options.prices !== false) {
+      const formatted = formatInstrumentPrice(s, price);
+      parts.push(parts.length ? '(' + formatted + ')' : formatted);
+    }
+    return parts.join(' ');
+  }
+
+  // Nakreslí popisek úrovně podle umístění (Labels): vlevo před začátkem
+  // čáry, vpravo za jejím koncem nebo uprostřed; nad / na / pod čarou.
+  // Popisek, který by se nevešel do grafu, se přesune dovnitř čáry
+  function drawFibLabel(ctx, text, span, y, options, paneWidth) {
+    const hAlign = options.labelsHAlign || 'left';
+    const vAlign = options.labelsVAlign || 'middle';
+    // Šířku textu potřebuje jen popisek vně čáry (vlevo / vpravo)
+    const width = hAlign === 'center' ? 0 : ctx.measureText(text).width;
+    let x = (span.left + span.right) / 2;
+    ctx.textAlign = 'center';
+    if (hAlign === 'left') {
+      const outside = span.left - LABEL_GAP - width >= 0;
+      x = outside ? span.left - LABEL_GAP : span.left + LABEL_GAP;
+      ctx.textAlign = outside ? 'right' : 'left';
+    } else if (hAlign === 'right') {
+      const outside = span.right + LABEL_GAP + width <= paneWidth;
+      x = outside ? span.right + LABEL_GAP : span.right - LABEL_GAP;
+      ctx.textAlign = outside ? 'left' : 'right';
+    }
+    ctx.textBaseline = vAlign === 'top' ? 'bottom' : vAlign === 'bottom' ? 'top' : 'middle';
+    const offset = vAlign === 'top' ? -2 : vAlign === 'bottom' ? 2 : 0;
+    ctx.fillText(text, x, y + offset);
+  }
+
+  // Nakreslí Fibonacci retracement / extension: pozadí mezi úrovněmi,
+  // trendovou čáru mezi body (barva, šířka a styl kresby), čáry úrovní
+  // v jejich barvách a popisky s hodnotou a cenou
+  function drawFib(ctx, s, drawing, points, p1, p2, paneWidth) {
+    const options = drawingOptions(s, drawing);
+    const levels = fibLevelList(options, drawing.color);
+    const span = fibSpan(p1, p2, options.extend, paneWidth);
+    const levelY = (level) => fibValueAt(p1.y, p2.y, level.value, options.reverse);
+    ctx.save();
+    if (options.background) {
+      // Pás mezi sousedními úrovněmi v barvě vyšší úrovně s průhledností
+      const alpha = 1 - (Number(options.backgroundTransparency) || 0) / 100;
+      for (let index = 1; index < levels.length; index++) {
+        const yA = levelY(levels[index - 1]);
+        const yB = levelY(levels[index]);
+        ctx.fillStyle = withAlpha(levels[index].color, alpha);
+        ctx.fillRect(span.left, Math.min(yA, yB), span.right - span.left, Math.abs(yB - yA));
+      }
+    }
+    // Trendová čára (kontext má barvu, šířku a styl kresby z drawShape)
+    if (options.trendLine !== false) {
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+    }
+    ctx.lineWidth = Number(options.levelsWidth) || 1;
+    ctx.setLineDash(LINE_DASHES[options.levelsStyle] || []);
+    ctx.font = '11px ' + LABEL_FONT;
+    for (const level of levels) {
+      const y = levelY(level);
+      ctx.strokeStyle = level.color;
+      ctx.beginPath();
+      ctx.moveTo(span.left, y);
+      ctx.lineTo(span.right, y);
+      ctx.stroke();
+      const price = fibValueAt(points[0].price, points[1].price, level.value, options.reverse);
+      const text = fibLabelText(s, level.value, price, options);
+      if (text) {
+        ctx.fillStyle = level.color;
+        drawFibLabel(ctx, text, span, y, options, paneWidth);
+      }
+    }
+    ctx.restore();
   }
 
   // Ohraničení bodů {left, right, top, bottom} (smyčka – štětec může mít
@@ -4854,24 +4964,9 @@ window.TickViewChart = (function () {
       renderHandles(ctx, s, drawing);
       return;
     }
-    if (drawing.kind === 'fibext') {
-      // Fibonacci extension: úrovně za první bod (včetně 1.618/2.618)
-      const x1 = Math.min(p1.x, p2.x);
-      const x2 = Math.max(p1.x, p2.x);
-      ctx.font = '11px sans-serif';
-      ctx.textBaseline = 'bottom';
-      for (const level of FIBEXT_LEVELS) {
-        const y = p2.y + (p1.y - p2.y) * level;
-        const price = points[1].price + (points[0].price - points[1].price) * level;
-        ctx.beginPath();
-        ctx.setLineDash([4, 4]);
-        ctx.moveTo(x1, y);
-        ctx.lineTo(x2, y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = color;
-        ctx.fillText(level.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') + ' (' + formatInstrumentPrice(s, price) + ')', x1 + 2, y - 1);
-      }
+    if (isFib(drawing)) {
+      // Fibonacci retracement / extension (úrovně a vzhled z voleb kresby)
+      drawFib(ctx, s, drawing, points, p1, p2, paneWidth);
       renderHandles(ctx, s, drawing);
       return;
     }
@@ -4933,28 +5028,6 @@ window.TickViewChart = (function () {
         }
       }
       if (started) ctx.stroke();
-      return;
-    }
-    if (drawing.kind === 'fib') {
-      // Fibonacci retracement: úrovně mezi dvěma body, popisky vlevo
-      const x1 = Math.min(p1.x, p2.x);
-      const x2 = Math.max(p1.x, p2.x);
-      ctx.font = '11px sans-serif';
-      ctx.textBaseline = 'bottom';
-      for (const level of FIB_LEVELS) {
-        // Úroveň 0 je u druhého bodu, 1 u prvního (jako v TradingView)
-        const y = p2.y + (p1.y - p2.y) * level;
-        const price = points[1].price + (points[0].price - points[1].price) * level;
-        ctx.beginPath();
-        ctx.setLineDash([4, 4]);
-        ctx.moveTo(x1, y);
-        ctx.lineTo(x2, y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = color;
-        ctx.fillText(level.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') + ' (' + formatInstrumentPrice(s, price) + ')', x1 + 2, y - 1);
-      }
-      renderHandles(ctx, s, drawing);
       return;
     }
   }
@@ -5469,9 +5542,9 @@ window.TickViewChart = (function () {
     return !!drawing && drawing.kind === FRVP_KIND;
   }
 
-  // Volby FRVP kresby; chybějící doplní výchozí styl typu (normalizuje Python)
-  function frvpOptions(s, drawing) {
-    return Object.assign({}, defaultStyle(s, FRVP_KIND).options, drawing.options || {});
+  // Volby kresby (FRVP, Fibonacci); chybějící doplní výchozí styl typu (normalizuje Python)
+  function drawingOptions(s, drawing) {
+    return Object.assign({}, defaultStyle(s, drawing.kind).options, drawing.options || {});
   }
 
   // Přidá objem svíčky do řádků profilu: rovnoměrně podle překryvu rozsahu
@@ -5605,7 +5678,7 @@ window.TickViewChart = (function () {
     const x1 = timeToX(s, points[0].time);
     const x2 = timeToX(s, points[1].time);
     if (x1 === null || x2 === null) return null;
-    const options = frvpOptions(s, drawing);
+    const options = drawingOptions(s, drawing);
     const profile = frvpProfile(s, drawing, points, options);
     let top = null;
     let bottom = null;
@@ -5777,8 +5850,9 @@ window.TickViewChart = (function () {
     ctx.restore();
   }
 
-  // Pořadová čísla barů bodů FRVP (záložka Coordinates) od první načtené svíčky
-  function frvpBars(s, drawing) {
+  // Pořadová čísla barů prvních dvou bodů kresby (záložka Coordinates FRVP
+  // a Fibonacci) od první načtené svíčky
+  function drawingBars(s, drawing) {
     return drawing.points.slice(0, 2).map((point) => Math.round(timeToLogical(s, point.time)));
   }
 

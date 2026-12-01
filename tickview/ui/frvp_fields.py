@@ -114,14 +114,15 @@ class FrvpFields:
             with _param_row("Histogram Box"):
                 self.fields["boxColor"] = ColorButton(FRVP_DEFAULTS["boxColor"], title="Histogram Box")
 
-    def build_coordinates(self) -> None:
-        """Záložka Coordinates: pořadová čísla prvního a posledního baru rozsahu."""
-        with ui.column().classes("indicator-style-group w-full"):
+    def build_coordinates(self) -> ui.column:
+        """Záložka Coordinates: čísla prvního a posledního baru rozsahu; vrátí sloupec polí (dialog ho skrývá)."""
+        with ui.column().classes("indicator-style-group w-full") as column:
             with _param_row("#1 (bar)"):
                 self.bar1 = _int_number(None)
             with _param_row("#2 (bar)"):
                 self.bar2 = _int_number(None)
             ui.label(tr("Bary se číslují od první načtené svíčky grafu.")).classes("settings-note")
+        return column
 
     def fill(self, options: dict) -> None:
         """Vyplní záložky Inputs a Style z normalizovaných voleb kresby (normalize_drawing_style)."""

@@ -27,9 +27,9 @@ grafy vykresluje open-source knihovna Lightweight Charts™ od TradingView
 - **Indikátory** – 29 vestavěných (SMA, EMA, VWAP, Bollinger, RSI, MACD, Volume,
   TPO – profily sbalit / rozložit pravým tlačítkem…), COT report a vlastní v Pythonu;
   Settings (Inputs / Style / Visibility) s živým náhledem v grafu, šablony.
-- **Kreslení** – nástroje jako v TradingView (čáry, kanály, Fibonacci, pitchfork,
-  obdélník, text, Long / Short position, FRVP, měřič), magnet, šablony stylu,
-  Settings s živým náhledem, viditelnost podle timeframu; ukládají se k symbolu.
+- **Kreslení** – nástroje jako v TradingView (čáry, kanály, Fibonacci s vlastními
+  úrovněmi, pitchfork, obdélník, text, Long / Short position, FRVP, měřič), magnet,
+  šablony, Settings s živým náhledem, viditelnost podle timeframu; ukládají se k symbolu.
 - **Watchlist** – více seznamů, sekce, barevné vlaječky, řazení, živé ceny.
 - **Alerty** – na cenu, čáru kresby nebo signál indikátoru; Telegram, webhook,
   toast a zvuk; vyhodnocuje je server i bez otevřené stránky.
@@ -59,9 +59,8 @@ stejné příkazy znovu (nebo `git pull`); `data/` ani `config.yaml` se nepřep�
   nainstaluje (bez administrátorských práv) a otevře prohlížeč.
 - **Ručně:** `python3 -m venv .venv`, aktivace, `pip install -r requirements.txt`, `python main.py`.
 
-Aplikace běží na http://localhost:8095. Parametry (předávají je i skripty):
-`--port 8090`, `--open` (otevře prohlížeč), `--native` (nativní okno;
-na Linuxu potřebuje GTK nebo Qt). Testy: `python -m unittest`.
+Aplikace běží na http://localhost:8095. Parametry (předávají je i skripty): `--port 8090`,
+`--open` (otevře prohlížeč), `--native` (nativní okno; na Linuxu GTK nebo Qt). Testy: `python -m unittest`.
 
 Cache svíček, kresby, alerty a nastavení jsou v `data/tickview.db` (SQLite,
 jinou složku určí `TICKVIEW_DATA_DIR`); symbol z cache se ukáže hned a nejnovější
@@ -126,7 +125,8 @@ v `data_requirements`. Nový indikátor = nový adresář; chyba importu nebo ji
 - `tickview/i18n.py` + `tickview/locales/` – překlady: české texty jsou klíče;
   nové texty vždy přes `tr()` / `N_()`, v JS `tvTr()` se slovníkem `js.py`
   (úplnost hlídá `tools/i18n_check.py`)
-- `tests/` – unit testy; `CHANGELOG.md` (+ `.en.md`) – změny podle verzí (O aplikaci)
+- `tests/` – unit testy; `CHANGELOG.md` (+ `.en.md`) – změny podle verzí (O aplikaci);
+  commit s viditelnou změnou zvýší `__version__` (oprava = patch, funkce = minor) a zapíše ji do obou changelogů
 - `index.html`, `en/`, `site/` – web projektu (aplikace ho nepoužívá)
 
 ## Web projektu (GitHub Pages)

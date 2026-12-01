@@ -378,6 +378,12 @@ def _normalize_frvp_line(value, default: dict) -> dict:
     return {**default, **{key: item for key, item in normalize_plot_style(value).items() if key in default}}
 
 
+def _choice(source: dict, defaults: dict, key: str, allowed) -> object:
+    """Výčtová hodnota source[key] jen z povolených voleb (bool vyloučen); jinak defaults[key]."""
+    value = source.get(key)
+    return value if value in allowed and not isinstance(value, bool) else defaults[key]
+
+
 def normalize_frvp_options(options) -> dict:
     """Volby FRVP (záložky Inputs a Style) s doplněnými výchozími hodnotami.
 
@@ -391,8 +397,7 @@ def normalize_frvp_options(options) -> dict:
     defaults = FRVP_DEFAULTS
 
     def choice(key: str, allowed: dict) -> str:
-        # Výčtová hodnota jen z povolených voleb
-        return source.get(key) if source.get(key) in allowed else defaults[key]
+        return _choice(source, defaults, key, allowed)
 
     def color(key: str) -> str:
         return normalize_color(source.get(key)) or defaults[key]
@@ -419,6 +424,130 @@ def normalize_frvp_options(options) -> dict:
     return result
 
 
+# Fibonacci retracement a extension (záložka Style jako v TradingView): obě
+# kresby mají dva body a stejné volby, liší se jen výchozími zapnutými úrovněmi
+FIB_KINDS = ("fib", "fibext")
+# 24 úrovní ve dvou sloupcích dialogu (pořadí a barvy jako v TradingView):
+# (výchozí hodnota, výchozí barva)
+FIB_LEVEL_SLOTS: tuple[tuple[float, str], ...] = (
+    (0, "#787b86"), (0.236, "#f23645"),
+    (0.382, "#ff9800"), (0.5, "#4caf50"),
+    (0.618, "#089981"), (0.786, "#00bcd4"),
+    (1, "#787b86"), (1.618, "#2962ff"),
+    (2.618, "#f23645"), (3.618, "#9c27b0"),
+    (4.236, "#e91e63"), (1.272, "#ff9800"),
+    (1.414, "#f23645"), (2.272, "#ff9800"),
+    (2.414, "#4caf50"), (2, "#089981"),
+    (3, "#00bcd4"), (3.272, "#787b86"),
+    (3.414, "#2962ff"), (4, "#f23645"),
+    (4.272, "#9c27b0"), (4.414, "#e91e63"),
+    (4.618, "#ff9800"), (4.764, "#089981"),
+)
+# Výchozí zapnuté úrovně: retracement mezi body, extension i za první bod
+FIB_DEFAULT_VISIBLE: dict[str, frozenset] = {
+    "fib": frozenset({0, 0.236, 0.382, 0.5, 0.618, 0.786, 1}),
+    "fibext": frozenset({0, 0.618, 1, 1.618, 2.618}),
+}
+# Nejvyšší absolutní hodnota úrovně (rozumný rozsah, chrání kreslení)
+FIB_MAX_LEVEL = 100.0
+# Prodloužení čar úrovní, formát popisku úrovně a výchozí barva trendové čáry
+FIB_EXTENDS = {"none": "Don't extend", "left": "Extend left", "right": "Extend right", "both": "Extend both"}
+FIB_LEVEL_FORMATS = {"values": "Values", "percents": "Percents"}
+FIB_TREND_COLOR = "#787b86"
+# Tovární hodnoty voleb (úrovně se doplňují zvlášť podle druhu kresby)
+FIB_DEFAULTS: dict = {
+    "trendLine": True,
+    "levelsWidth": 1,
+    "levelsStyle": "solid",
+    "extend": "none",
+    "useOneColor": False,
+    "oneColor": "#2962ff",
+    "background": False,
+    "backgroundTransparency": 80,
+    "reverse": False,
+    "prices": True,
+    "levelLabels": True,
+    "levelsFormat": "values",
+    "labelsHAlign": "left",
+    "labelsVAlign": "middle",
+}
+
+
+def fib_default_levels(kind: str) -> list[dict]:
+    """Výchozí úrovně Fibonacci kresby: [{"value", "color", "visible"}] pro všech 24 pozic.
+
+    Parametry:
+        kind: "fib" nebo "fibext" (jiný druh = úrovně retracementu).
+    """
+    visible = FIB_DEFAULT_VISIBLE.get(kind, FIB_DEFAULT_VISIBLE["fib"])
+    return [{"value": value, "color": color, "visible": value in visible} for value, color in FIB_LEVEL_SLOTS]
+
+
+def _fib_level_value(value, default: float) -> float:
+    """Hodnota úrovně jako konečné číslo v rozsahu ±FIB_MAX_LEVEL; jinak výchozí."""
+    if isinstance(value, bool):
+        return default
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if number != number or abs(number) > FIB_MAX_LEVEL:
+        return default
+    # Celé číslo bez desetinné části (1 místo 1.0 v dialogu i popisku)
+    return int(number) if number.is_integer() else number
+
+
+def normalize_fib_options(options, kind: str) -> dict:
+    """Volby Fibonacci retracementu / extension (záložka Style) s výchozími hodnotami.
+
+    Úrovní je vždy 24 (FIB_LEVEL_SLOTS); chybějící nebo neplatné položky
+    doplní výchozí úrovně druhu kresby. Průhlednost pozadí je 0–100 %.
+
+    Parametry:
+        options: volby kresby (klíče FIB_DEFAULTS a "levels") – může být neúplný.
+        kind: "fib" nebo "fibext" (výchozí zapnuté úrovně).
+    """
+    source = options if isinstance(options, dict) else {}
+    defaults = FIB_DEFAULTS
+
+    def choice(key: str, allowed) -> str:
+        return _choice(source, defaults, key, allowed)
+
+    def flag(key: str) -> bool:
+        # Přepínač s výchozí hodnotou (chybějící klíč = výchozí)
+        return bool(source.get(key, defaults[key]))
+
+    # Úrovně po pozicích: hodnota, barva a zobrazení s doplněním výchozích
+    saved = source.get("levels") if isinstance(source.get("levels"), list) else []
+    levels = []
+    for index, default in enumerate(fib_default_levels(kind)):
+        item = saved[index] if index < len(saved) and isinstance(saved[index], dict) else {}
+        levels.append({
+            "value": _fib_level_value(item.get("value"), default["value"]),
+            "color": normalize_color(item.get("color")) or default["color"],
+            "visible": bool(item.get("visible", default["visible"])),
+        })
+    return {
+        "trendLine": flag("trendLine"),
+        "levelsWidth": choice("levelsWidth", DRAWING_LINE_WIDTHS),
+        "levelsStyle": choice("levelsStyle", DRAWING_LINE_STYLES),
+        "extend": choice("extend", FIB_EXTENDS),
+        "useOneColor": flag("useOneColor"),
+        "oneColor": normalize_color(source.get("oneColor")) or defaults["oneColor"],
+        "background": flag("background"),
+        "backgroundTransparency": _bounded_int(
+            source.get("backgroundTransparency"), 0, 100, defaults["backgroundTransparency"]
+        ),
+        "reverse": flag("reverse"),
+        "prices": flag("prices"),
+        "levelLabels": flag("levelLabels"),
+        "levelsFormat": choice("levelsFormat", FIB_LEVEL_FORMATS),
+        "labelsHAlign": choice("labelsHAlign", LABEL_H_ALIGNS),
+        "labelsVAlign": choice("labelsVAlign", LABEL_V_ALIGNS),
+        "levels": levels,
+    }
+
+
 def normalize_drawing_style(values, kind: str | None = None) -> dict:
     """Styl kresby (šablona, dialog, výchozí styl nových kreseb) s doplněnými výchozími hodnotami.
 
@@ -429,7 +558,8 @@ def normalize_drawing_style(values, kind: str | None = None) -> dict:
             parametry výpočtu (velikost účtu, riziko, lot), text vzhled písma,
             pozadí a rámečku, čáry a obdélník vzhled popisku (LABEL_KINDS),
             obdélník prodloužení doleva / doprava, FRVP volby profilu
-            (normalize_frvp_options).
+            (normalize_frvp_options), Fibonacci úrovně a jejich vzhled
+            (normalize_fib_options; barva, šířka a styl patří trendové čáře).
 
     Vrací {"color", "options"} s platnou barvou, šířkou, stylem čáry, písmem
     a viditelností podle timeframu.
@@ -438,11 +568,13 @@ def normalize_drawing_style(values, kind: str | None = None) -> dict:
     options = source.get("options") if isinstance(source.get("options"), dict) else {}
     width = options.get("width")
     line_style = options.get("lineStyle")
+    # Fibonacci: barva a styl patří trendové čáře – výchozí šedá přerušovaná jako v TradingView
+    is_fib = kind in FIB_KINDS
     style = {
-        "color": normalize_color(source.get("color")) or DEFAULT_DRAWING_COLOR,
+        "color": normalize_color(source.get("color")) or (FIB_TREND_COLOR if is_fib else DEFAULT_DRAWING_COLOR),
         "options": {
             "width": width if width in DRAWING_LINE_WIDTHS else DEFAULT_LINE_WIDTH,
-            "lineStyle": line_style if line_style in DRAWING_LINE_STYLES else "solid",
+            "lineStyle": line_style if line_style in DRAWING_LINE_STYLES else ("dashed" if is_fib else "solid"),
             "fontSize": clamp_font_size(options.get("fontSize")),
             "visibility": normalize_visibility(options.get("visibility")),
         },
@@ -459,6 +591,8 @@ def normalize_drawing_style(values, kind: str | None = None) -> dict:
         style["options"]["extendRight"] = bool(options.get("extendRight"))
     if kind == FRVP_KIND:
         style["options"].update(normalize_frvp_options(options))
+    if is_fib:
+        style["options"].update(normalize_fib_options(options, kind))
     return style
 
 
