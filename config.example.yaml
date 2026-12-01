@@ -24,7 +24,7 @@ ctrader:
 # Interactive Brokers – TWS nebo IB Gateway musí běžet a mít povolené API
 ibkr:
   host: 127.0.0.1
-  port: 7497
+  port: 4002
   client_id: 30
 
 # Telegram – notifikace alertů; token bota od @BotFather, chat id zjistí
