@@ -2,6 +2,12 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.3.0
+
+- Uložená rozložení jako v TradingView: více pojmenovaných rozložení grafů (každé
+  s vlastními grafy, symboly, timeframy a indikátory), rychlé přepínání, Autosave,
+  kopie (i do existujícího rozložení), přejmenování a seznam Open layout.
+
 ## 0.2.2
 
 - IBKR: chybné obchody akcií (např. VWCE za 3,00 místo 168 EUR) se v grafu

@@ -2346,6 +2346,35 @@
   opacity: 1;
 }
 
+/* ---------- Uložená rozložení (Save layout / Open layout) ---------- */
+
+/* Tlačítko s názvem aktivního rozložení: dlouhý název se zkrátí */
+.saved-layout-button .q-btn__content {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+
+.saved-layout-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.saved-layout-arrow {
+  font-size: 18px;
+}
+
+/* Řádek přepínače Autosave zarovnaný s položkami nabídky */
+.saved-layout-autosave {
+  align-items: center;
+  flex-wrap: nowrap;
+  min-height: 32px;
+  padding: 2px 10px 2px 16px;
+  font-size: 13px;
+}
+
 /* ---------- Šablony indikátorů (Indicator templates) ---------- */
 
 .tpl-set-menu {

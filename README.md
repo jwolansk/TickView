@@ -22,8 +22,8 @@ grafy vykresluje open-source knihovna Lightweight Charts™ od TradingView
 - **Grafy** – 11 typů (svíčky, Heikin Ashi, Line, Area, Baseline…), timeframy
   1m–1W, motiv tmavý / světlý / podle systému, časová pásma, seance RTH / ETH,
   donačítání historie při posunu doleva, snímek grafu (Download / Copy image).
-- **Více grafů** – rozložení 1–16 grafů se synchronizací symbolu, intervalu,
-  crosshairu a času.
+- **Více grafů** – rozložení 1–16 grafů se synchronizací symbolu, intervalu, crosshairu
+  a času; pojmenovaná rozložení (Save / Open layout, Autosave) s rychlým přepínáním.
 - **Indikátory** – 29 vestavěných (SMA, EMA, VWAP, Bollinger, RSI, MACD, Volume,
   TPO – profily sbalit / rozložit pravým tlačítkem…), COT report a vlastní v Pythonu;
   Settings (Inputs / Style / Visibility) s živým náhledem v grafu, šablony.

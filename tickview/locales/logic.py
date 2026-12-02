@@ -228,4 +228,10 @@ EN = {
     "Kukuřice": "Corn",
     "Sója": "Soybeans",
     "Pšenice": "Wheat",
+    # Uložená rozložení (logic/saved_layouts.py)
+    "Výchozí": "Default",
+    "Neplatný název rozložení.": "Invalid layout name.",
+    "Rozložení „{name}“ už existuje.": "Layout “{name}” already exists.",
+    "Rozložení „{name}“ neexistuje.": "Layout “{name}” does not exist.",
+    "Aktivní rozložení nelze smazat.": "The active layout cannot be deleted.",
 }

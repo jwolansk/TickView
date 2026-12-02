@@ -74,7 +74,21 @@ from tickview.logic.layouts import (
     SYNC_OPTIONS,
     add_volume_indicator,
     load_layout,
+    normalize_layout,
     resize_panes,
+)
+from tickview.logic.saved_layouts import (
+    SAVED_LAYOUTS_KEY,
+    activate_saved_layout,
+    active_saved_layout,
+    add_saved_layout,
+    delete_saved_layout,
+    describe_saved_layout,
+    dump_saved_layouts,
+    load_saved_layouts,
+    recent_saved_layouts,
+    rename_saved_layout,
+    store_layout_config,
 )
 from tickview.logic.watchlists import (
     FLAG_COLORS,
@@ -339,6 +353,17 @@ async def _build_index(
         if (await cache.get_setting("show_volume", "1")) != "0":
             volume_migrated = add_volume_indicator(layout_config)
         await cache.set_setting("volume_indicator_migrated", "1")
+    # Uložená rozložení (Save layout / Open layout): pojmenované kopie konfigurace
+    # rozložení; při prvním spuštění vznikne výchozí rozložení z aktuální konfigurace
+    # (Autosave mění aktivní rozložení jen v paměti – jeho stav je pracovní
+    # konfigurace rozložení, do úložiště se zapíše při přepnutí a dalších akcích)
+    saved_layouts_raw = await cache.get_setting(SAVED_LAYOUTS_KEY)
+    saved_layouts = load_saved_layouts(saved_layouts_raw, layout_config, utc_now_ms())
+    if saved_layouts["autosave"]:
+        saved_layouts = store_layout_config(saved_layouts, layout_config)
+    saved_layouts_dump = dump_saved_layouts(saved_layouts)
+    if saved_layouts_dump != saved_layouts_raw:
+        await cache.set_setting(SAVED_LAYOUTS_KEY, saved_layouts_dump)
     # Obsah pravého panelu (Watchlist / Alerty, "" = skrytý) a řazení alertů z minula
     saved_right_panel = await cache.get_setting("right_panel", "watchlist")
     if saved_right_panel not in RIGHT_PANELS:
@@ -378,6 +403,8 @@ async def _build_index(
         "layout": layout_config["layout"],
         "sync": layout_config["sync"],
         "active": layout_config["active"],
+        # Uložená rozložení {"active", "autosave", "items"} (logic.saved_layouts)
+        "saved_layouts": saved_layouts,
         # Šablony indikátorů (seznam z nastavení)
         "indicator_templates": load_indicator_templates(await cache.get_setting(INDICATOR_TEMPLATES_KEY)),
         # Pravý panel (watchlist / alerts, prázdný = skrytý) a seznam alertů v něm
@@ -748,24 +775,36 @@ async def _build_index(
         await rebuild_watchlist()
         show_status(tr("{symbol} přidán do seznamu {name} ({source}).").format(symbol=symbol, name=list_name, source=provider_id))
 
-    async def save_layout() -> None:
-        """Uloží rozložení, synchronizaci, aktivní graf a stav všech grafů (přetrvá restart).
-
-        Scanner si z rozložení vezme úlohy (instance indikátorů se vstupy scanneru).
-        Indikátory grafů v replayi se uloží k otevřené session.
-        """
-        layout = {
+    def current_layout() -> dict:
+        """Aktuální konfigurace rozložení: rozložení, synchronizace, aktivní graf a stav grafů."""
+        return {
             "layout": state["layout"],
             "sync": state["sync"],
             "active": state["active"],
             "panes": [pane.config() for pane in panes],
         }
+
+    async def save_layout() -> None:
+        """Uloží rozložení, synchronizaci, aktivní graf a stav všech grafů (přetrvá restart).
+
+        Scanner si z rozložení vezme úlohy (instance indikátorů se vstupy scanneru).
+        Se zapnutým Autosave se změna uloží i do aktivního uloženého rozložení.
+        Indikátory grafů v replayi se uloží k otevřené session.
+        """
+        layout = current_layout()
         # Nezměněné rozložení (aktivace grafu, úprava indikátorů session) se znovu nezapisuje
         raw = json.dumps(layout)
         if raw != state.get("saved_layout"):
             state["saved_layout"] = raw
             await cache.set_setting(LAYOUT_SETTINGS_KEY, raw)
             scanner.set_layout(layout)
+            # Autosave jen v paměti (bez dalšího zápisu na každou změnu); nabídka
+            # se s novým popisem rozložení překreslí až při otevření
+            if state["saved_layouts"]["autosave"]:
+                state["saved_layouts"] = store_layout_config(state["saved_layouts"], layout)
+                state["saved_layouts_stale"] = True
+            else:
+                paint_saved_layout_button(layout)
         # Indikátory grafů v replayi patří k session (rozložení drží živé)
         replay = replay_ui.controller
         if replay.active:
@@ -829,9 +868,7 @@ async def _build_index(
         # Typ grafu z lišty nebo nabídky (aktivní graf): graf, tlačítka v liště,
         # zvýraznění; přetrvá restart v konfiguraci rozložení
         chart_type = normalize_chart_type(chart_type)
-        pane = active()
-        pane.chart_type = chart_type
-        pane.chart.set_chart_type(chart_type)
+        active().set_chart_type(chart_type)
         render_chart_type_bar()
         await save_layout()
 
@@ -3561,24 +3598,38 @@ async def _build_index(
         for key, switch in sync_switches.items():
             switch.value = state["sync"][key]
 
+    def fit_panes(configs: list[dict]) -> list[ChartPane]:
+        """Upraví počet grafů podle konfigurací: přebývající odebere, chybějící vytvoří.
+
+        Vrací zachované (dřívější) grafy – nově vytvořené se načtou samy po inicializaci.
+        """
+        count = len(configs)
+        for pane in panes[count:]:
+            pane.close()
+            pane.chart.destroy()
+        del panes[count:]
+        kept = list(panes)
+        for config in configs[len(panes):]:
+            panes.append(create_pane(config))
+        return kept
+
+    def show_layout() -> None:
+        # Mřížka, aktivní graf a horní lišta po změně rozložení
+        paint_layout()
+        active().chart.set_active()
+        refresh_active_ui()
+
     async def set_layout(layout_id: str) -> None:
         """Změní rozložení: přebývající grafy odebere, nové převezmou symbol aktivního grafu."""
         if layout_id not in LAYOUTS or layout_id == state["layout"]:
             return
         configs = resize_panes([pane.config() for pane in panes], layout_id, state["active"])
         count = len(configs)
-        for pane in panes[count:]:
-            pane.close()
-            pane.chart.destroy()
-        del panes[count:]
+        fit_panes(configs)
         if state["active"] >= count:
             state["active"] = 0
-        for config in configs[len(panes):]:
-            panes.append(create_pane(config))
         state["layout"] = layout_id
-        paint_layout()
-        active().chart.set_active()
-        refresh_active_ui()
+        show_layout()
         await save_layout()
         show_status(tr("Rozložení: {count}.").format(count=plural(count, N_("graf"), N_("grafy"), N_("grafů"))))
 
@@ -3610,6 +3661,215 @@ async def _build_index(
     def make_sync_change(key: str):
         async def _handler(event) -> None:
             await set_sync(key, event.value)
+
+        return _handler
+
+    # ---------- uložená rozložení (Save layout / Open layout jako v TradingView) ----------
+
+    async def store_saved_layouts(store: dict) -> None:
+        # Uloží úložiště rozložení a obnoví tlačítko a otevřený dialog; nabídka
+        # se překreslí až při otevření (refresh_saved_layout_menu)
+        state["saved_layouts"] = store
+        state["saved_layouts_stale"] = True
+        await cache.set_setting(SAVED_LAYOUTS_KEY, dump_saved_layouts(store))
+        paint_saved_layout_button()
+        if saved_layouts_dialog.value:
+            render_saved_layouts_dialog()
+
+    def saved_layout_dirty(layout: dict | None = None) -> bool:
+        """True, když konfigurace není uložená v aktivním rozložení (jen bez Autosave).
+
+        Parametry:
+            layout: aktuální konfigurace, je-li už sestavená (jinak current_layout()).
+        """
+        store = state["saved_layouts"]
+        if store["autosave"]:
+            return False
+        return normalize_layout(layout or current_layout()) != active_saved_layout(store)["config"]
+
+    def paint_saved_layout_button(layout: dict | None = None) -> None:
+        # Název aktivního rozložení v liště; neuložené změny označí hvězdička
+        saved_layout_label.text = state["saved_layouts"]["active"] + (" *" if saved_layout_dirty(layout) else "")
+
+    def render_saved_layouts() -> None:
+        """Tlačítko s názvem aktivního rozložení a jeho nabídka (jako v TradingView)."""
+        store = state["saved_layouts"]
+        state["saved_layouts_stale"] = False
+        paint_saved_layout_button()
+        saved_layout_menu.clear()
+        with saved_layout_menu:
+            # Save layout má smysl jen bez Autosave (jinak je vše uložené průběžně)
+            save_item = ui.menu_item(on_click=save_saved_layout).classes("tpl-menu-item")
+            if store["autosave"]:
+                save_item.props("disable")
+            with save_item:
+                ui.icon("save").classes("tpl-menu-icon")
+                ui.label("Save layout")
+            # Přepínač Autosave (řádek není položka nabídky, klik ji nezavře)
+            with ui.row().classes("saved-layout-autosave w-full"):
+                ui.label("Autosave")
+                ui.space()
+                ui.switch(value=store["autosave"], on_change=lambda e: set_layout_autosave(e.value)).props("dense size=sm")
+            ui.separator()
+            for mode, icon, label in (
+                ("copy", "content_copy", "Make a copy…"),
+                ("rename", "edit", "Rename…"),
+                ("create", "add", "Create new layout…"),
+            ):
+                with ui.menu_item(on_click=make_saved_layout_name(mode)).classes("tpl-menu-item"):
+                    ui.icon(icon).classes("tpl-menu-icon")
+                    ui.label(label)
+            ui.separator()
+            ui.label("Recently used").classes("menu-section tpl-section")
+            for layout in recent_saved_layouts(store["items"]):
+                is_active = layout["name"] == store["active"]
+                with ui.menu_item(on_click=make_saved_layout_switch(layout["name"])).classes(
+                    "tpl-menu-item tpl-recent" + (" menu-item-active" if is_active else "")
+                ):
+                    with ui.column().classes("tpl-recent-text"):
+                        ui.label(layout["name"]).classes("tpl-recent-name")
+                        ui.label(describe_saved_layout(layout)).classes("tpl-recent-desc")
+            ui.separator()
+            with ui.menu_item(on_click=open_saved_layouts_dialog).classes("tpl-menu-item"):
+                ui.icon("folder_open").classes("tpl-menu-icon")
+                ui.label("Open layout…")
+
+    def refresh_saved_layout_menu() -> None:
+        # Změny úložiště (i Autosave v paměti) se do nabídky promítnou při otevření
+        if state.get("saved_layouts_stale"):
+            render_saved_layouts()
+
+    def render_saved_layouts_dialog() -> None:
+        # Seznam všech rozložení s hledáním: klik přepne, křížek smaže (aktivní nelze)
+        store = state["saved_layouts"]
+        query = (saved_layouts_search.value or "").strip().lower()
+        saved_layouts_list.clear()
+        with saved_layouts_list:
+            for layout in sorted(store["items"], key=lambda item: item["name"].lower()):
+                if query and query not in layout["name"].lower():
+                    continue
+                is_active = layout["name"] == store["active"]
+                with ui.row().classes("ind-item w-full" + (" menu-item-active" if is_active else "")).on(
+                    "click", make_saved_layout_switch(layout["name"])
+                ):
+                    with ui.column().classes("ind-item-text"):
+                        ui.label(layout["name"]).classes("ind-item-title")
+                        ui.label(describe_saved_layout(layout)).classes("ind-item-desc")
+                    ui.space()
+                    if not is_active:
+                        ui.button(icon="close", color=None).props("flat dense round size=sm").classes(
+                            "tpl-delete-btn"
+                        ).tooltip(tr("Smazat rozložení")).on("click.stop", make_saved_layout_delete(layout["name"]))
+
+    def open_saved_layouts_dialog() -> None:
+        saved_layouts_search.value = ""
+        render_saved_layouts_dialog()
+        saved_layouts_dialog.open()
+
+    async def apply_layout_config(config: dict) -> None:
+        """Zobrazí konfiguraci rozložení: grafy navíc odebere, chybějící vytvoří, ostatní přenastaví.
+
+        Stávající grafy se znovu použijí (rychlejší než nové vytvoření) – dostanou
+        symbol, timeframe, typ grafu a indikátory z konfigurace a přenačtou se.
+        """
+        configs = config["panes"]
+        kept = fit_panes(configs)
+        state["layout"], state["sync"], state["active"] = config["layout"], dict(config["sync"]), config["active"]
+        reloaded = [pane for pane, pane_config in zip(kept, configs) if pane.apply_config(pane_config)]
+        # Synchronizace crosshairu a času je v JS společná všem grafům
+        active().chart.set_layout_sync(state["sync"])
+        show_layout()
+        push_overview(reloaded)
+        await asyncio.gather(*(pane.reload_chart() for pane in reloaded), save_layout(), push_alert_lines())
+
+    async def switch_saved_layout(name: str) -> None:
+        """Přepne na uložené rozložení (bez Autosave se neuložené změny zahodí)."""
+        store = state["saved_layouts"]
+        if name == store["active"]:
+            return
+        saved_layout_menu.close()
+        saved_layouts_dialog.close()
+        store = activate_saved_layout(store, name, utc_now_ms())
+        await store_saved_layouts(store)
+        await apply_layout_config(active_saved_layout(store)["config"])
+        show_status(tr("Rozložení „{name}“.").format(name=name))
+
+    def make_saved_layout_switch(name: str):
+        async def _handler(_event=None) -> None:
+            await switch_saved_layout(name)
+
+        return _handler
+
+    def make_saved_layout_delete(name: str):
+        async def _handler(_event=None) -> None:
+            await store_saved_layouts(delete_saved_layout(state["saved_layouts"], name))
+            show_status(tr("Rozložení „{name}“ smazáno.").format(name=name))
+
+        return _handler
+
+    async def save_saved_layout() -> None:
+        # Save layout: aktuální konfigurace do aktivního rozložení
+        store = state["saved_layouts"]
+        await store_saved_layouts(store_layout_config(store, current_layout()))
+        show_status(tr("Rozložení „{name}“ uloženo.").format(name=store["active"]))
+
+    async def set_layout_autosave(value: bool) -> None:
+        # Zapnutí Autosave hned uloží neuložené změny do aktivního rozložení
+        store = {**state["saved_layouts"], "autosave": bool(value)}
+        if store["autosave"]:
+            store = store_layout_config(store, current_layout())
+        await store_saved_layouts(store)
+        # Nabídka je otevřená – Save layout se hned povolí / zakáže
+        render_saved_layouts()
+
+    def make_saved_layout_name(mode: str):
+        """Handler položky nabídky s dialogem názvu: copy = kopie, rename = přejmenování, create = nové.
+
+        Kopie převezme celou aktuální konfiguraci (grafy se proto nepřenastavují),
+        nové rozložení má jeden graf se stavem aktivního grafu. Kopie do
+        existujícího rozložení ho přepíše, u ostatních akcí obsazený název
+        ohlásí varováním.
+        """
+
+        def _handler(_event=None) -> None:
+            current = state["saved_layouts"]["active"]
+            # Nadpis dialogu, předvyplněný název a nové úložiště z (úložiště, název)
+            title, initial, build = {
+                "copy": (
+                    tr("Kopie rozložení"),
+                    tr("{name} (kopie)").format(name=current),
+                    lambda store, name: add_saved_layout(store, name, current_layout(), utc_now_ms(), overwrite=True),
+                ),
+                "rename": (
+                    tr("Přejmenovat rozložení"),
+                    current,
+                    lambda store, name: rename_saved_layout(store, store["active"], name),
+                ),
+                "create": (
+                    tr("Nové rozložení"),
+                    "",
+                    lambda store, name: add_saved_layout(
+                        store, name, {"layout": "1", "sync": state["sync"], "panes": [active().config()]}, utc_now_ms()
+                    ),
+                ),
+            }[mode]
+
+            async def on_submit(name: str) -> None:
+                previous = state["saved_layouts"]
+                try:
+                    store = build(previous, name)
+                except ValueError as exc:
+                    ui.notify(str(exc), type="warning")
+                    return
+                # Kopie do jiného existujícího rozložení ho přepíše (počet rozložení se nezmění)
+                overwritten = mode == "copy" and store["active"] != current and len(store["items"]) == len(previous["items"])
+                await store_saved_layouts(store)
+                if mode == "create":
+                    await apply_layout_config(active_saved_layout(store)["config"])
+                message = tr("Rozložení „{name}“ přepsáno.") if overwritten else tr("Rozložení „{name}“.")
+                show_status(message.format(name=store["active"]))
+
+            open_name_dialog(title, tr("Název rozložení"), initial, tr("Zadejte název rozložení (1–{max_length} znaků)."), on_submit)
 
         return _handler
 
@@ -3860,6 +4120,15 @@ async def _build_index(
                                 sync_switches[sync_key] = ui.switch(
                                     value=state["sync"][sync_key], on_change=make_sync_change(sync_key)
                                 ).props("dense size=sm")
+            # Uložená rozložení jako v TradingView: název aktivního rozložení, nabídka
+            # Save layout / Autosave / kopie / přejmenování / nové / naposledy použitá
+            with ui.button(color=None).props("flat dense no-caps").classes("topbar-btn saved-layout-button").tooltip(
+                tr("Uložená rozložení")
+            ):
+                saved_layout_label = ui.label("").classes("saved-layout-name")
+                ui.icon("expand_more").classes("saved-layout-arrow")
+                saved_layout_menu = ui.menu().classes("tpl-set-menu saved-layout-menu")
+                saved_layout_menu.on("before-show", refresh_saved_layout_menu)
             # Snímek grafu jako v TradingView (Chart snapshot): stažení PNG a kopie
             # do schránky; kliky i zkratky obsluhuje static/chart_snapshot.js
             # v prohlížeči (zápis do schránky musí proběhnout v gestu uživatele)
@@ -4337,6 +4606,19 @@ async def _build_index(
         )
         templates_list = ui.column().classes("ind-list tpl-list w-full")
 
+    # Seznam uložených rozložení (Open layout…): hledání, přepnutí, smazání
+    with ui.dialog() as saved_layouts_dialog, ui.card().classes("ind-dialog tpl-list-dialog"):
+        with ui.row().classes("ind-dialog-header w-full"):
+            ui.label("Open layout").classes("ind-dialog-title")
+            ui.space()
+            ui.button(icon="close", on_click=saved_layouts_dialog.close).props("flat dense round")
+        saved_layouts_search = (
+            ui.input(placeholder=tr("Hledat rozložení…"), on_change=lambda _e: render_saved_layouts_dialog())
+            .props("outlined dense clearable autofocus")
+            .classes("ind-search w-full")
+        )
+        saved_layouts_list = ui.column().classes("ind-list tpl-list w-full")
+
     # Settings grafu (pravý klik do grafu → Settings…): styl svíček a šablony
     # (objem je indikátor Volume)
     with ui.dialog() as chart_settings_dialog, ui.card().classes("tv-settings"):
@@ -4607,6 +4889,7 @@ async def _build_index(
         await save_layout()
     paint_layout()
     render_indicator_templates()
+    render_saved_layouts()
     # Pravý panel z minula (Watchlist / Alerty / skrytý)
     paint_right_panel()
 

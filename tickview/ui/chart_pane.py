@@ -151,6 +151,32 @@ class ChartPane:
             "indicators": self.live_indicators if self.live_indicators is not None else self.indicators,
         }
 
+    def set_chart_type(self, chart_type: str) -> None:
+        """Nastaví typ grafu (Candles, Line, …) a pošle ho grafu v prohlížeči."""
+        self.chart_type = chart_type
+        self.chart.set_chart_type(chart_type)
+
+    def apply_config(self, config: dict) -> bool:
+        """Převezme stav grafu z konfigurace rozložení (protějšek config()), bez načtení dat.
+
+        Graf v replayi mění odloženou živou sadu indikátorů (sadu session vrátí
+        _sync_indicator_set při přenačtení). Vrací True, když je potřeba graf
+        přenačíst; graf ještě neinicializovaný v prohlížeči načte symbol sám.
+
+        Parametry:
+            config: stav grafu {"symbol", "timeframe", "chart_type", "indicators"}.
+        """
+        indicators = list(config["indicators"])
+        if self.live_indicators is not None:
+            self.live_indicators = indicators
+        else:
+            self.indicators = indicators
+        self.set_chart_type(config["chart_type"])
+        self.initial_key = config["symbol"]
+        # Timeframe nepodporovaný zdrojem nahradí set_symbol prvním timeframem zdroje
+        self.timeframe = config["timeframe"]
+        return self.provider is not None and self.set_symbol(config["symbol"])
+
     def status(self, message: str, error: bool = False) -> None:
         """Zpráva do stavové lišty (stránka ukazuje zprávy aktivního grafu a chyby)."""
         if not self.closed:

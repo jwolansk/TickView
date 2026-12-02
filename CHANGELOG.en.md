@@ -2,6 +2,12 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.3.0
+
+- Saved layouts like in TradingView: multiple named chart layouts (each with its own
+  charts, symbols, timeframes and indicators), quick switching, Autosave, copy
+  (also into an existing layout), rename and an Open layout list.
+
 ## 0.2.2
 
 - IBKR: erroneous stock trades (e.g. VWCE at 3.00 instead of 168 EUR) are clipped

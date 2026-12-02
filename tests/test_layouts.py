@@ -28,6 +28,18 @@ from tickview.logic.layouts import (
     normalize_layout,
     resize_panes,
 )
+from tickview.logic.saved_layouts import (
+    activate_saved_layout,
+    active_saved_layout,
+    add_saved_layout,
+    delete_saved_layout,
+    describe_saved_layout,
+    dump_saved_layouts,
+    load_saved_layouts,
+    recent_saved_layouts,
+    rename_saved_layout,
+    store_layout_config,
+)
 from tickview.logic.styles import (
     TIMEFRAMES,
     drawing_visible,
@@ -38,6 +50,80 @@ from tickview.logic.styles import (
     normalize_visibility,
     timeframe_unit,
 )
+
+
+class SavedLayoutsTest(unittest.TestCase):
+    """Uložená rozložení: výchozí rozložení, přidání, přejmenování, smazání, přepnutí."""
+
+    def setUp(self) -> None:
+        self.current = normalize_layout({"layout": "2v", "panes": [{"symbol": "yahoo:AAPL", "timeframe": "1D"}]})
+        self.store = load_saved_layouts(None, self.current, now_ms=5)
+
+    def test_default_layout_from_current(self) -> None:
+        # První spuštění: jedno aktivní rozložení s aktuální konfigurací, Autosave zapnutý
+        self.assertEqual(len(self.store["items"]), 1)
+        self.assertTrue(self.store["autosave"])
+        self.assertEqual(active_saved_layout(self.store)["config"], self.current)
+        # Poškozený JSON se chová jako žádné uložené rozložení
+        self.assertEqual(load_saved_layouts("{", self.current)["items"][0]["config"], self.current)
+
+    def test_round_trip_and_duplicates(self) -> None:
+        # Uložení a načtení zachová obsah; duplicitní název (jiná velikost písmen) se zahodí
+        store = add_saved_layout(self.store, "Forex", self.current, now_ms=10)
+        raw = json.loads(dump_saved_layouts(store))
+        raw["items"].append({"name": "forex", "config": None})
+        raw["active"] = "neexistuje"
+        loaded = load_saved_layouts(json.dumps(raw), self.current)
+        self.assertEqual([item["name"] for item in loaded["items"]], [self.store["active"], "Forex"])
+        # Neplatný aktivní název nahradí naposledy použité rozložení
+        self.assertEqual(loaded["active"], "Forex")
+
+    def test_add_rename_delete(self) -> None:
+        store = add_saved_layout(self.store, "  Akcie  US ", self.current, now_ms=10)
+        self.assertEqual(store["active"], "Akcie US")
+        with self.assertRaises(ValueError):
+            add_saved_layout(store, "akcie us", self.current, now_ms=11)
+        with self.assertRaises(ValueError):
+            add_saved_layout(store, "   ", self.current, now_ms=11)
+        # Kopie do existujícího rozložení (overwrite) ho přepíše a udělá aktivním;
+        # název i místo v seznamu zůstanou
+        copied = add_saved_layout(store, self.store["active"].upper(), normalize_layout(None), now_ms=12, overwrite=True)
+        self.assertEqual(copied["active"], self.store["active"])
+        self.assertEqual([item["name"] for item in copied["items"]], [self.store["active"], "Akcie US"])
+        self.assertEqual(active_saved_layout(copied)["config"], normalize_layout(None))
+        # Přejmenování aktivního rozložení přejmenuje i aktivní; jen velikost písmen je povolená
+        store = rename_saved_layout(store, "Akcie US", "akcie us")
+        self.assertEqual(store["active"], "akcie us")
+        with self.assertRaises(ValueError):
+            rename_saved_layout(store, "akcie us", self.store["active"])
+        # Aktivní rozložení smazat nelze, jiné ano
+        with self.assertRaises(ValueError):
+            delete_saved_layout(store, "AKCIE US")
+        store = delete_saved_layout(store, self.store["active"])
+        self.assertEqual([item["name"] for item in store["items"]], ["akcie us"])
+
+    def test_activate_store_and_recent(self) -> None:
+        store = add_saved_layout(self.store, "Krypto", normalize_layout(None), now_ms=10)
+        # Uložení konfigurace mění jen aktivní rozložení
+        changed = normalize_layout({"layout": "4", "panes": [{"symbol": "binance:ETHUSDT"}]})
+        store = store_layout_config(store, changed)
+        self.assertEqual(active_saved_layout(store)["config"], changed)
+        self.assertEqual(store["items"][0]["config"], self.current)
+        # Přepnutí zapíše čas použití – rozložení je první v naposledy použitých
+        store = activate_saved_layout(store, self.store["active"].upper(), now_ms=20)
+        self.assertEqual(store["active"], self.store["active"])
+        self.assertEqual([item["name"] for item in recent_saved_layouts(store["items"])], [self.store["active"], "Krypto"])
+        with self.assertRaises(ValueError):
+            activate_saved_layout(store, "neexistuje", now_ms=30)
+        # Vstupní úložiště se nemění
+        self.assertEqual(len(self.store["items"]), 1)
+
+    def test_describe(self) -> None:
+        # Symbol bez zdroje a timeframe aktivního grafu, počet grafů jen u více grafů
+        layout = active_saved_layout(self.store)
+        self.assertTrue(describe_saved_layout(layout).startswith("AAPL, 1D · 2 "))
+        single = {"config": normalize_layout({"panes": [{"symbol": "yahoo:MSFT", "timeframe": "1h"}]})}
+        self.assertEqual(describe_saved_layout(single), "MSFT, 1h")
 
 
 class LayoutTest(unittest.TestCase):
