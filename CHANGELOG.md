@@ -2,6 +2,11 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.2.1
+
+- IBKR: zahraniční akcie a ETF z hledání (např. VWCE na Xetře) se načtou – symbol
+  nese burzu a měnu (`VWCE@IBIS2.EUR`), čas a hlavní seance podle burzy.
+
 ## 0.2.0
 
 - Settings Fibonacci retracement a extension jako v TradingView: trendová čára,

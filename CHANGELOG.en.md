@@ -2,6 +2,11 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.2.1
+
+- IBKR: foreign stocks and ETFs from search (e.g. VWCE on Xetra) now load – the
+  symbol carries exchange and currency (`VWCE@IBIS2.EUR`), time and regular session by exchange.
+
 ## 0.2.0
 
 - Fibonacci retracement and extension Settings like in TradingView: trend line,

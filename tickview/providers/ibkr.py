@@ -45,6 +45,7 @@ from tickview.providers.ibkr_futures import (
     generic_symbol,
     leg_segments,
 )
+from tickview.providers.ibkr_stocks import listing_symbol, stock_listing
 
 # Výchozí napojení na TWS (demo): host, port a clientId
 DEFAULT_HOST = "127.0.0.1"
@@ -380,11 +381,16 @@ class IbkrProvider(DataProvider):
     @staticmethod
     def _contract(symbol: str) -> Contract:
         """Kontrakt podle symbolu: "EUR.USD" = forex IDEALPRO, kov / indexové CFD
-        z IB_INSTRUMENTS (XAUUSD, IBUS500…), jinak americká akcie/ETF na SMART v USD."""
+        z IB_INSTRUMENTS (XAUUSD, IBUS500…), "VWCE@IBIS2.EUR" = zahraniční akcie/ETF
+        na SMART s primární burzou a měnou, jinak americká akcie/ETF na SMART v USD."""
         if parts := forex_parts(symbol):
             return Forex(parts[0] + parts[1])
         if instrument := IB_INSTRUMENTS.get(symbol):
             return Contract(secType=instrument.sec_type, symbol=symbol, exchange="SMART", currency=instrument.currency)
+        # Zahraniční kotace: SMART (přímá burza by vyžadovala předplatné jejích
+        # dat i pro historii), primární burza a měna kontrakt jednoznačně určí
+        if listing := stock_listing(symbol):
+            return Stock(listing.ticker, "SMART", listing.currency, primaryExchange=listing.exchange)
         return Stock(symbol, "SMART", "USD")
 
     def _instrument_info(self, symbol: str) -> SymbolInfo:
@@ -501,7 +507,7 @@ class IbkrProvider(DataProvider):
         return info
 
     def symbol_kind(self, symbol: str) -> str:
-        """Forex IDEALPRO ("EUR.USD"), kov / indexové CFD podle IB_INSTRUMENTS, jinak americká akcie."""
+        """Forex IDEALPRO ("EUR.USD"), kov / indexové CFD podle IB_INSTRUMENTS, jinak akcie/ETF."""
         if forex_parts(symbol):
             return "forex"
         if future_spec(symbol):
@@ -510,7 +516,8 @@ class IbkrProvider(DataProvider):
         return instrument.kind if instrument else "stock"
 
     def currencies(self, symbol: str) -> tuple[Optional[str], str]:
-        """Forex EUR.USD → (EUR, USD), kov / CFD podle měny kontraktu, akcie v dolarech."""
+        """Forex EUR.USD → (EUR, USD), kov / CFD podle měny kontraktu, zahraniční
+        akcie v měně kotace ("VWCE@IBIS2.EUR"), americká v dolarech."""
         parts = forex_parts(symbol)
         if parts:
             return parts
@@ -518,19 +525,27 @@ class IbkrProvider(DataProvider):
             # Obecný symbol: měna z detailů kontraktu, když už jsou načtené
             leg = self._cached_front_leg(symbol)
             return None, leg.currency if leg and not spec.trading_class else spec.currency
+        if listing := stock_listing(symbol):
+            return None, listing.currency
         instrument = IB_INSTRUMENTS.get(symbol)
         return None, instrument.currency if instrument else "USD"
 
     def exchange_timezone(self, symbol: str) -> str:
-        """Americké akcie, forex IDEALPRO a kovy se v TWS řídí newyorským časem, CFD londýnským."""
+        """Americké akcie, forex IDEALPRO a kovy se v TWS řídí newyorským časem, CFD
+        londýnským; zahraniční akcie pásmem burzy (neznámá burza → UTC)."""
         if spec := future_spec(symbol):
             return spec.timezone
+        if listing := stock_listing(symbol):
+            return listing.session[0] if listing.session else "UTC"
         instrument = IB_INSTRUMENTS.get(symbol)
         return instrument.timezone if instrument else US_EQUITY_SESSION[0]
 
     def regular_session(self, symbol: str) -> Optional[tuple[str, str, str]]:
         """Akcie: historie se stahuje i mimo hlavní hodiny (useRTH=False), RTH
-        je 9:30–16:00 New York; forex, kovy, CFD a futures obchodují téměř nepřetržitě."""
+        je 9:30–16:00 New York, u zahraniční akcie hlavní seance její burzy (neznámá
+        burza → bez filtru); forex, kovy, CFD a futures obchodují téměř nepřetržitě."""
+        if listing := stock_listing(symbol):
+            return listing.session
         return None if is_midpoint(symbol) or future_spec(symbol) else US_EQUITY_SESSION
 
     def has_quote_spikes(self, symbol: str) -> bool:
@@ -630,11 +645,12 @@ class IbkrProvider(DataProvider):
                     seen.add(future_symbol)
                     long_name = getattr(contract, "description", "") or ""
                     results.append(self._future_info(future_symbol, "" if known else long_name))
-            # Jinak jen akcie/ETF; duplicity napříč burzami sloučíme podle symbolu
-            if sec_type != "STK":
+            # Jinak jen akcie/ETF; zahraniční kotace nese burzu a měnu
+            # ("VWCE@IBIS2.EUR"), aby ji TWS při načtení grafu našla
+            if sec_type != "STK" or not contract.symbol:
                 continue
-            symbol = contract.symbol
-            if not symbol or symbol in seen:
+            symbol = listing_symbol(contract.symbol, exchange, contract.currency)
+            if symbol in seen:
                 continue
             seen.add(symbol)
             # Název firmy: novější TWS ho posílá v description, starší v longName

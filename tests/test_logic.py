@@ -72,6 +72,7 @@ from tickview.providers.base import (
 )
 from tickview.providers import provider_symbol
 from tickview.providers.ibkr import IbkrProvider, forex_parts, forex_suggestions, instrument_suggestions
+from tickview.providers.ibkr_stocks import StockListing, listing_symbol, stock_listing
 from tickview.providers.ibkr_futures import (
     build_chain,
     front_leg,
@@ -508,6 +509,27 @@ class ForexTest(unittest.TestCase):
         # Bez obchodů (MIDPOINT) a bez filtru hlavní seance
         self.assertEqual(provider._what_to_show("IBUS500"), "MIDPOINT")
         self.assertIsNone(provider.regular_session("XAGUSD"))
+
+    def test_foreign_stock_listing(self) -> None:
+        # Zahraniční kotace nese burzu i měnu, americká a neúplná zůstává holým tickerem
+        self.assertEqual(listing_symbol("VWCE", "IBIS2", "EUR"), "VWCE@IBIS2.EUR")
+        self.assertEqual(listing_symbol("SAP", "NYSE", "USD"), "SAP")
+        self.assertEqual(listing_symbol("AAPL", "", ""), "AAPL")
+        self.assertEqual(stock_listing("NOVO.B@BVME.ETF.EUR"), StockListing("NOVO.B", "BVME.ETF", "EUR"))
+        for symbol in ("MSFT", "BRK.B", "VIX1!@CFE", "VWCE@IBIS2", "@IBIS2.EUR", "EUR.USD"):
+            self.assertIsNone(stock_listing(symbol))
+        # Kontrakt na SMART s primární burzou a měnou (bez nich TWS VWCE nenajde)
+        provider = IbkrProvider()
+        contract = provider._contract("VWCE@IBIS2.EUR")
+        self.assertEqual((contract.symbol, contract.exchange, contract.primaryExchange, contract.currency),
+                         ("VWCE", "SMART", "IBIS2", "EUR"))
+        self.assertEqual(provider.currencies("VWCE@IBIS2.EUR"), (None, "EUR"))
+        self.assertEqual(provider.exchange_timezone("VWCE@IBIS2.EUR"), "Europe/Berlin")
+        self.assertEqual(provider.regular_session("VWCE@IBIS2.EUR"), ("Europe/Berlin", "09:00", "17:30"))
+        self.assertEqual(provider.symbol_kind("VWCE@IBIS2.EUR"), "stock")
+        # Neznámá burza: bez filtru hlavní seance, čas v UTC
+        self.assertIsNone(provider.regular_session("X@FOO.EUR"))
+        self.assertEqual(provider.exchange_timezone("X@FOO.EUR"), "UTC")
 
 
 def future_detail(local_symbol: str, last_trade: str, contract_month: str, trading_class: str = "ES") -> SimpleNamespace:
