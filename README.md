@@ -80,7 +80,7 @@ Přehled zdrojů: Settings → Přehled zdrojů dat; hledání nabízí jen při
 | cTrader | forex, kovy, CFD s tick volume | WebSocket | registrace Open API |
 | CFTC | COT report (týdně) | – | nic (app token volitelně) |
 
-- **Yahoo** – zpoždění ~15 min; 1h se skládá z 15m (celé hodiny), intraday historie ~60 dní.
+- **Yahoo** – zpoždění ~15 min, intraday historie ~60 dní; 1h z 15m, týdny od pondělí, chybné knoty zastřižené.
 - **Alpaca** – klíče v Settings → Alpaca nebo v sekci `alpaca` v `config.yaml`,
   platí po restartu; bez klíčů se zdroj nepřidá.
 - **Interactive Brokers** – výchozí `127.0.0.1:7497`, clientId 30 (obsazený →

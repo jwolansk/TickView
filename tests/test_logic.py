@@ -82,7 +82,12 @@ from tickview.providers.ibkr_futures import (
     leg_segments,
     roll_time_ms,
 )
-from tickview.providers.yahoo import YahooProvider
+from tickview.providers.yahoo import YahooProvider, interval_start
+
+
+def utc_ms(*args) -> int:
+    """Čas v ms UTC z částí data (rok, měsíc, den[, hodina, minuta])."""
+    return int(datetime(*args, tzinfo=timezone.utc).timestamp() * 1000)
 
 
 def make_candle(open_time: int, close: float = 1.0) -> Candle:
@@ -439,23 +444,20 @@ class AggregationTest(unittest.TestCase):
 
     def test_aggregate_months(self) -> None:
         # Měsíční bary (i otevřené před půlnocí UTC v pásmu burzy) do čtvrtletí a roku
-        def ms(*args) -> int:
-            return int(datetime(*args, tzinfo=timezone.utc).timestamp() * 1000)
-
         candles = [
-            Candle(ms(2025, 12, 31, 23), 1, 2, 0.5, 1.5, 1),  # leden (Evropa, půlnoc místního času)
-            Candle(ms(2026, 2, 2), 1.5, 3, 1, 2.5, 2),  # únor (první obchodní den)
-            Candle(ms(2026, 3, 1, 5), 2.5, 2.8, 2, 2.2, 3),  # březen (New York)
-            Candle(ms(2026, 4, 1), 2.2, 2.4, 2.1, 2.3, 4),  # duben = další čtvrtletí
+            Candle(utc_ms(2025, 12, 31, 23), 1, 2, 0.5, 1.5, 1),  # leden (Evropa, půlnoc místního času)
+            Candle(utc_ms(2026, 2, 2), 1.5, 3, 1, 2.5, 2),  # únor (první obchodní den)
+            Candle(utc_ms(2026, 3, 1, 5), 2.5, 2.8, 2, 2.2, 3),  # březen (New York)
+            Candle(utc_ms(2026, 4, 1), 2.2, 2.4, 2.1, 2.3, 4),  # duben = další čtvrtletí
         ]
         quarters = aggregate_candles(candles, "3M")
-        self.assertEqual([c.open_time for c in quarters], [ms(2026, 1, 1), ms(2026, 4, 1)])
+        self.assertEqual([c.open_time for c in quarters], [utc_ms(2026, 1, 1), utc_ms(2026, 4, 1)])
         first = quarters[0]
         self.assertEqual((first.open, first.high, first.low, first.close, first.volume), (1, 3, 0.5, 2.2, 6))
-        self.assertEqual([c.open_time for c in aggregate_candles(candles, "12M")], [ms(2026, 1, 1)])
-        self.assertEqual(period_start(ms(2026, 8, 15), "6M"), ms(2026, 7, 1))
+        self.assertEqual([c.open_time for c in aggregate_candles(candles, "12M")], [utc_ms(2026, 1, 1)])
+        self.assertEqual(period_start(utc_ms(2026, 8, 15), "6M"), utc_ms(2026, 7, 1))
         # Pevné timeframy se zarovnávají na délku od epochy (45m = 32 svíček denně)
-        self.assertEqual(period_start(ms(2026, 1, 1, 0, 50), "45m"), ms(2026, 1, 1, 0, 45))
+        self.assertEqual(period_start(utc_ms(2026, 1, 1, 0, 50), "45m"), utc_ms(2026, 1, 1, 0, 45))
 
 
 class SessionsTest(unittest.TestCase):
@@ -754,6 +756,18 @@ class ProviderAvailableTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await provider.available())
         # Zdroje bez trvalého spojení jsou dostupné vždy
         self.assertTrue(await YahooProvider().available())
+
+
+class YahooIntervalStartTest(unittest.TestCase):
+    """Zarovnání začátku týdenních a měsíčních dotazů Yahoo."""
+
+    def test_interval_start(self) -> None:
+        # Čtvrtek 1. 1. 2015 → pondělí 29. 12. 2014; pondělí zůstane
+        self.assertEqual(interval_start(utc_ms(2015, 1, 1, 15), "1wk"), utc_ms(2014, 12, 29))
+        self.assertEqual(interval_start(utc_ms(2015, 1, 5), "1wk"), utc_ms(2015, 1, 5))
+        # Měsíc od 1. dne, ostatní intervaly beze změny
+        self.assertEqual(interval_start(utc_ms(2015, 1, 17, 8), "1mo"), utc_ms(2015, 1, 1))
+        self.assertEqual(interval_start(utc_ms(2015, 1, 17, 8), "1d"), utc_ms(2015, 1, 17, 8))
 
 
 class YahooHistoryTest(unittest.IsolatedAsyncioTestCase):

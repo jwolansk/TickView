@@ -258,6 +258,13 @@ class KlineCache:
             for table in ("klines", "fetched_ranges"):
                 self._conn.execute(f"DELETE FROM {table} WHERE source = 'yahoo' AND timeframe = '1h'")
             self._conn.execute("PRAGMA user_version = 2")
+        # Jednorázově (verze 3): týdenní svíčky Yahoo se stahovaly od dne začátku
+        # dotazu (např. čtvrteční týdny s chybnými maximy); teď od pondělí, staré
+        # svíčky i záznamy o stažených úsecích proto zahodíme
+        if schema_version < 3:
+            for table in ("klines", "fetched_ranges"):
+                self._conn.execute(f"DELETE FROM {table} WHERE source = 'yahoo' AND timeframe = '1W'")
+            self._conn.execute("PRAGMA user_version = 3")
         # Bez seznamů (první spuštění nebo databáze s jediným watchlistem):
         # vytvoříme výchozí seznam a převedeme do něj symboly původní tabulky
         if self._conn.execute("SELECT COUNT(*) FROM watchlists").fetchone()[0] == 0:

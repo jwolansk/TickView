@@ -15,6 +15,7 @@ import yfinance as yf
 from tickview.providers.base import (
     DAY_MS,
     MONTH_TIMEFRAMES,
+    SPIKE_NEIGHBORS,
     TIMEFRAME_MS,
     Candle,
     DataProvider,
@@ -22,6 +23,7 @@ from tickview.providers.base import (
     SymbolInfo,
     aggregate_candles,
     clean_float32_price,
+    clip_spikes,
     poll_latest_candles,
     poll_seconds_for,
     utc_now_ms,
@@ -83,6 +85,31 @@ SUFFIX_CURRENCIES = {
 # Jak hluboko do minulosti (dny od současnosti) Yahoo vrací intraday intervaly;
 # dotaz, který hranici přesahuje byť jen začátkem, Yahoo odmítne celý
 INTERVAL_HISTORY_DAYS = {"1m": 30, "2m": 60, "5m": 60, "15m": 60, "30m": 60}
+
+# 1. 1. 1970 (epocha) byl čtvrtek – pondělí týdne je o 4 dny posunuté od epochy
+EPOCH_TO_MONDAY_MS = 4 * DAY_MS
+
+
+def interval_start(start_ms: int, interval: str) -> int:
+    """Začátek dotazu na týdenní / měsíční svíčky zarovnaný na začátek týdne / měsíce (UTC).
+
+    Yahoo skládá týdenní svíčky od dne začátku dotazu: dotaz od čtvrtka vrátí
+    „čtvrteční“ týdny s chybnými maximy (např. VWRL.L 2015 H 71,4 při ceně
+    48) a každý úsek historie by měl jinak posunuté týdny. Měsíční dotaz
+    uprostřed měsíce zase vynechá měsíc, ve kterém začíná. Ostatní intervaly
+    se nemění.
+
+    Parametry:
+        start_ms: požadovaný začátek (UTC ms).
+        interval: interval Yahoo ("1wk", "1mo", …).
+    """
+    if interval == "1wk":
+        return start_ms - (start_ms - EPOCH_TO_MONDAY_MS) % TIMEFRAME_MS["1W"]
+    if interval == "1mo":
+        start = datetime.fromtimestamp(start_ms / 1000, tz=timezone.utc)
+        return int(datetime(start.year, start.month, 1, tzinfo=timezone.utc).timestamp() * 1000)
+    return start_ms
+
 
 # Jak často se smí obnovit cena watchlistu (throttle kvůli limitům Yahoo)
 TICKER_TTL_S = 60.0
@@ -323,11 +350,17 @@ class YahooProvider(DataProvider):
                 if end_ms is not None and end_ms < earliest_ms:
                     return []
                 start_ms = max(start_ms, earliest_ms)
+            start_ms = interval_start(start_ms, interval)
             kwargs["start"] = datetime.fromtimestamp(start_ms / 1000, tz=timezone.utc)
         if end_ms is not None:
             kwargs["end"] = datetime.fromtimestamp(end_ms / 1000, tz=timezone.utc)
         df = await asyncio.to_thread(yf.download, symbol, **kwargs)
         return self._dataframe_to_candles(df)
+
+    def has_price_spikes(self, symbol: str) -> bool:
+        """Data Yahoo občas obsahují chybné obchody (knot daleko od ceny, např.
+        u ETF z Londýna) – fetch_history a polling je zastřihnou (clip_spikes)."""
+        return True
 
     async def history(
         self, symbol: str, timeframe: str, start_ms: int, end_ms: int
@@ -358,6 +391,10 @@ class YahooProvider(DataProvider):
             candles = await self._download(symbol, base_timeframe, None, None, period=period)
             if base_timeframe != timeframe:
                 candles = aggregate_candles(candles, timeframe)
+            # Chybné knoty jako v historii – stačí konec dat s okolím (polling posílá
+            # jen poslední svíčky; u krátkých výsledků filtr svíčky nechá beze změny)
+            if self.has_price_spikes(symbol):
+                clip_spikes(candles[-(SPIKE_NEIGHBORS + 2):])
             return candles
 
         return poll_latest_candles(fetch_latest, poll_seconds_for(timeframe))

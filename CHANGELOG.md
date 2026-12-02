@@ -2,6 +2,12 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.4.1
+
+- Yahoo: týdenní svíčky začínají vždy v pondělí – dřív se skládaly od dne začátku
+  dotazu a měly chybné vysoké knoty (např. VWRL.L); chybné knoty Yahoo se navíc
+  zastřihují stejným filtrem jako u IBKR.
+
 ## 0.4.0
 
 - Další timeframy jako v TradingView: sekundy (1s–45s, Binance), 3m, 30m, 45m,

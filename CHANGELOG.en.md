@@ -2,6 +2,12 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.4.1
+
+- Yahoo: weekly candles always start on Monday – they used to be built from the
+  request's start day and had bogus tall wicks (e.g. VWRL.L); bad Yahoo wicks are
+  also clipped by the same filter as IBKR.
+
 ## 0.4.0
 
 - More timeframes like in TradingView: seconds (1s–45s, Binance), 3m, 30m, 45m,
