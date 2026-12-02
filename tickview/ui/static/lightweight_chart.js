@@ -1551,8 +1551,8 @@ window.TickViewChart = (function () {
       points: drawing.points,
       // Přesnost cen instrumentu (zaokrouhlení cen pozice v dialogu)
       decimals: s.priceDecimals || 2,
-      // FRVP a Fibonacci: čísla barů bodů pro záložku Coordinates
-      bars: isFrvp(drawing) || isFib(drawing) ? drawingBars(s, drawing) : null,
+      // FRVP, Fibonacci a kanál: čísla barů bodů pro záložku Coordinates
+      bars: isFrvp(drawing) || isFib(drawing) || drawing.kind === 'channel' ? drawingBars(s, drawing) : null,
     });
   }
 
@@ -4107,6 +4107,8 @@ window.TickViewChart = (function () {
   // Překrytí: najde kresbu pod kurzorem (index v s.overlay.drawings) nebo -1
   function hitTest(s, x, y) {
     const threshold = HIT_TOLERANCE_PX;
+    // Rozměr plochy grafu – načte se až u prvního prodlouženého kanálu
+    let paneSize = null;
     for (let i = s.overlay.drawings.length - 1; i >= 0; i--) {
       const drawing = s.overlay.drawings[i];
       const points = drawing.points.map((point) => pointToPixel(s, point));
@@ -4174,8 +4176,15 @@ window.TickViewChart = (function () {
         if (distToSegment(x, y, a.x, a.y, b.x, b.y) <= threshold) return i;
         if (!c) continue;
         const off = channelOffset(a, b, c);
-        if (distToSegment(x, y, a.x + off.x, a.y + off.y, b.x + off.x, b.y + off.y) <= threshold) return i;
         if (inParallelogram(x, y, a, { x: b.x - a.x, y: b.y - a.y }, off, 1)) return i;
+        // Úrovně (i prodloužené); rozměr grafu (čtení layoutu) jen pro prodloužení, jednou za volání
+        const extend = drawingOptions(s, drawing).extend;
+        if (extend && extend !== 'none' && !paneSize) paneSize = getPaneGeometry(s);
+        const hit = channelLevels(drawing).some((level) => {
+          const [from, to] = channelLevelSegment(a, b, off, level.value, extend, paneSize);
+          return distToSegment(x, y, from.x, from.y, to.x, to.y) <= threshold;
+        });
+        if (hit) return i;
       } else if (drawing.kind === 'pitchfork') {
         // Tři linie: A→M(B,C) a rovnoběžky z B a C (testujeme viditelnou část);
         // při dvoubodové (rozpracované) kresbě testujeme jen spojnici A→B
@@ -4363,6 +4372,93 @@ window.TickViewChart = (function () {
     const ny = (p2.x - p1.x) / length;
     const perp = (third.x - p1.x) * nx + (third.y - p1.y) * ny;
     return { x: nx * perp, y: ny * perp };
+  }
+
+  // Výchozí úrovně kanálu (starší kanál bez úrovní ve volbách): čáry 0 a 1
+  // ve stylu kresby a přerušovaná středová čára jako v TradingView
+  function defaultChannelLevels(drawing) {
+    const options = drawing.options || {};
+    const line = { color: drawing.color || '#2962ff', width: Number(options.width) || 1.5 };
+    return [
+      Object.assign({ value: 0, lineStyle: options.lineStyle || 'solid' }, line),
+      Object.assign({ value: 0.5, lineStyle: 'dashed' }, line),
+      Object.assign({ value: 1, lineStyle: options.lineStyle || 'solid' }, line),
+    ];
+  }
+
+  // Zobrazené úrovně kanálu [{value, color, width, lineStyle}] (0 = první
+  // čára, 1 = čára třetím bodem, ostatní násobky šířky kanálu)
+  function channelLevels(drawing) {
+    const levels = (drawing.options || {}).levels;
+    if (!Array.isArray(levels) || !levels.length) return defaultChannelLevels(drawing);
+    return levels.filter((level) => level && level.visible !== false && Number.isFinite(Number(level.value)));
+  }
+
+  // Úsečka from→to prodloužená ve směru přímky až k okraji plochy grafu
+  // (extendStart za from, extendEnd za to); bod mimo plochu zůstane
+  // (ořízne ho clip) – ray, extended i prodloužené úrovně kanálu
+  function extendToEdges(from, to, extendStart, extendEnd, size) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const ts = [];
+    if (dx !== 0) ts.push(-from.x / dx, (size.width - from.x) / dx);
+    if (dy !== 0) ts.push(-from.y / dy, (size.height - from.y) / dy);
+    const tMax = Math.min(...ts.filter((t) => t >= 1));
+    const tMin = Math.max(...ts.filter((t) => t <= 0));
+    const tEnd = extendEnd && Number.isFinite(tMax) ? tMax : 1;
+    const tStart = extendStart && Number.isFinite(tMin) ? tMin : 0;
+    return [
+      { x: from.x + dx * tStart, y: from.y + dy * tStart },
+      { x: from.x + dx * tEnd, y: from.y + dy * tEnd },
+    ];
+  }
+
+  // Úsečka úrovně kanálu v pixelech [od, do]: první čára posunutá o value ×
+  // posun druhé čáry; Extend ji prodlouží za body až k okraji grafu
+  // (size potřebuje jen prodloužení)
+  function channelLevelSegment(a, b, off, value, extend, size) {
+    const factor = Number(value);
+    const from = { x: a.x + off.x * factor, y: a.y + off.y * factor };
+    const to = { x: b.x + off.x * factor, y: b.y + off.y * factor };
+    const left = extend === 'left' || extend === 'both';
+    const right = extend === 'right' || extend === 'both';
+    if (!left && !right) return [from, to];
+    // Levý konec patří bodu s menším x (kanál může jít zprava doleva)
+    const forward = to.x >= from.x;
+    return extendToEdges(from, to, forward ? left : right, forward ? right : left, size);
+  }
+
+  // Nakreslí paralelní kanál: pozadí mezi čarami 0 a 1 (i prodloužené)
+  // a zobrazené úrovně v jejich barvě, šířce a stylu čáry
+  function drawChannel(ctx, s, drawing, p1, p2, third, size) {
+    const options = drawingOptions(s, drawing);
+    const off = channelOffset(p1, p2, third);
+    const segment = (value) => channelLevelSegment(p1, p2, off, value, options.extend, size);
+    const levels = channelLevels(drawing);
+    ctx.save();
+    if (options.background !== false) {
+      const [a0, b0] = segment(0);
+      const [a1, b1] = segment(1);
+      ctx.fillStyle = options.backgroundColor || withAlpha(drawing.color || '#2962ff', 0.12);
+      ctx.beginPath();
+      ctx.moveTo(a0.x, a0.y);
+      ctx.lineTo(b0.x, b0.y);
+      ctx.lineTo(b1.x, b1.y);
+      ctx.lineTo(a1.x, a1.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    for (const level of levels) {
+      const [from, to] = segment(level.value);
+      ctx.strokeStyle = level.color || drawing.color || '#2962ff';
+      ctx.lineWidth = Number(level.width) || 1.5;
+      ctx.setLineDash(LINE_DASHES[level.lineStyle] || []);
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function isFib(drawing) {
@@ -4909,21 +5005,8 @@ window.TickViewChart = (function () {
         renderHandles(ctx, s, drawing);
         return;
       }
-      const { x: dx, y: dy } = channelOffset(p1, p2, thirdPixel);
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.moveTo(p1.x + dx, p1.y + dy);
-      ctx.lineTo(p2.x + dx, p2.y + dy);
-      ctx.stroke();
-      ctx.fillStyle = withAlpha(color, 0.12);
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.lineTo(p2.x + dx, p2.y + dy);
-      ctx.lineTo(p1.x + dx, p1.y + dy);
-      ctx.closePath();
-      ctx.fill();
+      // Úrovně (čáry 0, 1, středová…), prodloužení a pozadí z voleb kresby
+      drawChannel(ctx, s, drawing, p1, p2, thirdPixel, { width: paneWidth, height: paneHeight });
       renderHandles(ctx, s, drawing);
       return;
     }
@@ -4978,20 +5061,14 @@ window.TickViewChart = (function () {
       return;
     }
     if (drawing.kind === 'ray' || drawing.kind === 'extended') {
-      // Směrový vektor; prodloužíme na okraj canvasu (ray jen za druhý bod)
-      const dx = p2.x - p1.x;
-      const dy = p2.y - p1.y;
-      const ts = [];
-      if (dx !== 0) ts.push((0 - p1.x) / dx, (paneWidth - p1.x) / dx);
-      if (dy !== 0) ts.push((0 - p1.y) / dy, (paneHeight - p1.y) / dy);
-      if (!ts.length) return;
-      const positive = ts.filter((t) => t >= 0);
-      const negative = ts.filter((t) => t <= 0);
-      const tEnd = Math.min(...(positive.length ? positive : [0]));
-      const tStart = drawing.kind === 'extended' ? Math.max(...(negative.length ? negative : [0])) : 0;
+      // Prodloužení na okraj plochy grafu (ray jen za druhý bod)
+      if (p1.x === p2.x && p1.y === p2.y) return;
+      const [from, to] = extendToEdges(
+        p1, p2, drawing.kind === 'extended', true, { width: paneWidth, height: paneHeight },
+      );
       ctx.beginPath();
-      ctx.moveTo(p1.x + tStart * dx, p1.y + tStart * dy);
-      ctx.lineTo(p1.x + tEnd * dx, p1.y + tEnd * dy);
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
       ctx.stroke();
       renderHandles(ctx, s, drawing);
       return;
@@ -5857,10 +5934,11 @@ window.TickViewChart = (function () {
     ctx.restore();
   }
 
-  // Pořadová čísla barů prvních dvou bodů kresby (záložka Coordinates FRVP
-  // a Fibonacci) od první načtené svíčky
+  // Pořadová čísla barů bodů kresby (záložka Coordinates) od první načtené
+  // svíčky: FRVP a Fibonacci dva body, kanál i třetí (posun druhé čáry)
   function drawingBars(s, drawing) {
-    return drawing.points.slice(0, 2).map((point) => Math.round(timeToLogical(s, point.time)));
+    const count = drawing.kind === 'channel' ? 3 : 2;
+    return drawing.points.slice(0, count).map((point) => Math.round(timeToLogical(s, point.time)));
   }
 
   // Čísla barů → časy bodů (Python je uloží z dialogu Settings); bez dat null

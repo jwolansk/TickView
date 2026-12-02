@@ -44,6 +44,7 @@ EN = {
     "{name} – barva a čára": "{name} – color and line",
     # Pole Fibonacci kreseb (fib_fields.py)
     "Barva úrovně": "Level color",
+    "Barva a čára úrovně": "Level color and line",
     "Průhlednost pozadí (%)": "Background transparency (%)",
     # Předplatná dat IBKR (ibkr_data_dialog.py)
     "Předplatná dat Interactive Brokers": "Interactive Brokers data subscriptions",

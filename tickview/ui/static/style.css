@@ -2726,6 +2726,16 @@
   padding: 4px 0;
 }
 
+/* Úrovně kanálu v jednom sloupci: zaškrtnutí (pevné čáry 0 a 1 bez něj), hodnota, barva a čára */
+.channel-levels-grid {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 160px) auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 8px;
+  padding: 4px 0;
+}
+
 .fib-level-check {
   padding: 0 4px 0 2px;
 }

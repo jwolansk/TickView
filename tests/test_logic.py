@@ -83,6 +83,7 @@ from tickview.providers.ibkr_futures import (
     roll_time_ms,
 )
 from tickview.providers.yahoo import YahooProvider, interval_start
+from tickview.ui.channel_fields import channel_price_offset
 
 
 def utc_ms(*args) -> int:
@@ -1287,6 +1288,35 @@ class StylesTest(unittest.TestCase):
         self.assertEqual(options["levelsWidth"], 1)
         # Jiné kresby Fibonacci volby nemají
         self.assertNotIn("levels", normalize_drawing_style(None, "trend")["options"])
+
+    def test_channel_style(self) -> None:
+        # Starší kanál bez úrovní: čáry 0 a 1 ve stylu kresby, přerušovaná středová 0,5, pozadí v barvě kresby
+        channel = normalize_drawing_style({"color": "#ff0000", "options": {"width": 2}}, "channel")["options"]
+        visible = [(lv["value"], lv["lineStyle"]) for lv in channel["levels"] if lv["visible"]]
+        self.assertEqual(visible, [(0, "solid"), (0.5, "dashed"), (1, "solid")])
+        self.assertEqual({lv["color"] for lv in channel["levels"]}, {"#ff0000"})
+        self.assertEqual(channel["levels"][1]["width"], 2)
+        self.assertEqual(channel["extend"], "none")
+        self.assertTrue(channel["background"])
+        self.assertEqual(channel["backgroundColor"], "rgba(255, 0, 0, 0.12)")
+        # Čára 0 vždy podle kresby, čára 1 se nedá skrýt ani přečíslovat, volitelná úroveň ano
+        saved = normalize_drawing_style({"color": "#00ff00", "options": {
+            "levels": [
+                {"value": -0.5, "visible": True},
+                {"value": 9, "color": "#123456", "visible": False},
+                {}, {"visible": False}, {}, {"value": 3, "visible": False, "lineStyle": "dotted"},
+            ],
+            "extend": "right", "background": False,
+        }}, "channel")["options"]
+        self.assertEqual(saved["levels"][0]["value"], -0.5)
+        self.assertEqual(saved["levels"][1], {"value": 0, "visible": True, "color": "#00ff00", "width": 1.5,
+                                              "lineStyle": "solid"})
+        self.assertFalse(saved["levels"][3]["visible"])
+        self.assertEqual(saved["levels"][5], {"value": 1, "visible": True, "color": "#00ff00", "width": 1.5,
+                                              "lineStyle": "dotted"})
+        self.assertEqual((saved["extend"], saved["background"]), ("right", False))
+        # Posun druhé čáry: cena třetího bodu proti ceně první čáry na jeho baru
+        self.assertEqual(channel_price_offset([100.0, 110.0], [10, 20], 120.0, 15), 15.0)
 
     def test_favorite_tools(self) -> None:
         allowed = ["cursor", "trend", "hline", "fib"]

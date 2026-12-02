@@ -2,6 +2,12 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.5.0
+
+- Paralelní kanál jako v TradingView: přerušovaná středová čára a další úrovně
+  (−0,25 až 1,25) s vlastní barvou a čárou, prodloužení, barva pozadí a záložka
+  Coordinates (body první čáry a cenový posun druhé).
+
 ## 0.4.1
 
 - Yahoo: týdenní svíčky začínají vždy v pondělí – dřív se skládaly od dne začátku

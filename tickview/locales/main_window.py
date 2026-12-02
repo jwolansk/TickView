@@ -99,6 +99,7 @@ EN = {
     "Bary se číslují od první načtené svíčky grafu.": "Bars are numbered from the first loaded candle of the chart.",
     "Zadejte čísla barů rozsahu.": "Enter the bar numbers of the range.",
     "Zadejte ceny a čísla barů obou bodů.": "Enter the prices and bar numbers of both points.",
+    "Zadejte ceny a čísla barů obou bodů a posun.": "Enter the prices and bar numbers of both points and the offset.",
     "Bary bodů nelze převést na čas (graf nemá data).": "The point bars cannot be converted to time (the chart has no data).",
     "Měření": "Measurement",
     "Měřič (Δcena, %, bary)": "Measure (Δprice, %, bars)",

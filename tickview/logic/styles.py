@@ -548,6 +548,63 @@ def normalize_fib_options(options, kind: str) -> dict:
     }
 
 
+# Paralelní kanál (záložka Style jako v TradingView): úrovně jako násobky šířky
+# kanálu od první čáry (0) k druhé (1). Čáry 0 a 1 jsou vždy vidět, čára 0 nese
+# barvu, šířku a styl kresby; výchozí je navíc přerušovaná středová čára 0,5
+CHANNEL_LEVEL_VALUES: tuple[float, ...] = (-0.25, 0, 0.25, 0.5, 0.75, 1, 1.25)
+CHANNEL_FIXED_LEVELS = frozenset({0, 1})
+# Středová čára: jediná výchozí zapnutá volitelná úroveň, přerušovaná (ostatní plné)
+CHANNEL_MIDDLE_LEVEL = 0.5
+# Průhlednost výchozího pozadí kanálu (barva kresby)
+CHANNEL_BACKGROUND_ALPHA = 0.12
+
+
+def channel_background_color(color: str) -> str:
+    """Výchozí barva pozadí kanálu: barva kresby s průhledností CHANNEL_BACKGROUND_ALPHA."""
+    red, green, blue, alpha = color_channels(color) or color_channels(DEFAULT_DRAWING_COLOR)
+    return format_color(red, green, blue, alpha * CHANNEL_BACKGROUND_ALPHA)
+
+
+def normalize_channel_options(options, color: str, width: float, line_style: str) -> dict:
+    """Volby paralelního kanálu (záložka Style) s výchozími hodnotami.
+
+    Úrovní je vždy 7 (CHANNEL_LEVEL_VALUES); čáry 0 a 1 jsou vždy vidět
+    a hodnotu nemění, čára 0 přebírá barvu, šířku a styl kresby. Chybějící
+    položky (starší kanály) doplní výchozí úrovně v barvě kresby.
+
+    Parametry:
+        options: volby kresby ("levels", "extend", "background", "backgroundColor").
+        color, width, line_style: normalizovaná barva, šířka a styl čáry kresby.
+    """
+    source = options if isinstance(options, dict) else {}
+    saved = source.get("levels") if isinstance(source.get("levels"), list) else []
+    levels = []
+    for index, default_value in enumerate(CHANNEL_LEVEL_VALUES):
+        item = saved[index] if index < len(saved) and isinstance(saved[index], dict) else {}
+        fixed = default_value in CHANNEL_FIXED_LEVELS
+        if default_value == 0:
+            # Čára 0 = barva, šířka a styl kresby (jediný zdroj pravdy)
+            levels.append({"value": 0, "visible": True, "color": color, "width": width, "lineStyle": line_style})
+            continue
+        item_width = item.get("width")
+        middle = default_value == CHANNEL_MIDDLE_LEVEL
+        levels.append({
+            "value": default_value if fixed else _fib_level_value(item.get("value"), default_value),
+            "visible": True if fixed else bool(item.get("visible", middle)),
+            "color": normalize_color(item.get("color")) or color,
+            "width": item_width if item_width in DRAWING_LINE_WIDTHS and not isinstance(item_width, bool) else width,
+            "lineStyle": item.get("lineStyle") if item.get("lineStyle") in DRAWING_LINE_STYLES else (
+                line_style if fixed else "dashed" if middle else "solid"
+            ),
+        })
+    return {
+        "levels": levels,
+        "extend": _choice(source, {"extend": "none"}, "extend", FIB_EXTENDS),
+        "background": bool(source.get("background", True)),
+        "backgroundColor": normalize_color(source.get("backgroundColor")) or channel_background_color(color),
+    }
+
+
 def normalize_drawing_style(values, kind: str | None = None) -> dict:
     """Styl kresby (šablona, dialog, výchozí styl nových kreseb) s doplněnými výchozími hodnotami.
 
@@ -559,7 +616,8 @@ def normalize_drawing_style(values, kind: str | None = None) -> dict:
             pozadí a rámečku, čáry a obdélník vzhled popisku (LABEL_KINDS),
             obdélník prodloužení doleva / doprava, FRVP volby profilu
             (normalize_frvp_options), Fibonacci úrovně a jejich vzhled
-            (normalize_fib_options; barva, šířka a styl patří trendové čáře).
+            (normalize_fib_options; barva, šířka a styl patří trendové čáře),
+            kanál úrovně, prodloužení a pozadí (normalize_channel_options).
 
     Vrací {"color", "options"} s platnou barvou, šířkou, stylem čáry, písmem
     a viditelností podle timeframu.
@@ -593,6 +651,9 @@ def normalize_drawing_style(values, kind: str | None = None) -> dict:
         style["options"].update(normalize_frvp_options(options))
     if is_fib:
         style["options"].update(normalize_fib_options(options, kind))
+    if kind == "channel":
+        opts = style["options"]
+        opts.update(normalize_channel_options(options, style["color"], opts["width"], opts["lineStyle"]))
     return style
 
 

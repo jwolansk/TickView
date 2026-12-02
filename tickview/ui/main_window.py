@@ -170,6 +170,7 @@ from tickview.ui.about_dialog import build_about_dialog
 from tickview.ui.chart_pane import ChartPane
 from tickview.ui.color_button import ColorButton
 from tickview.ui.dialog_preview import DialogPreview
+from tickview.ui.channel_fields import ChannelFields
 from tickview.ui.fib_fields import FibFields
 from tickview.ui.frvp_fields import FrvpFields
 from tickview.ui.ibkr_data_dialog import build_ibkr_data_dialog
@@ -1406,6 +1407,8 @@ async def _build_index(
             frvp_fields.fill(options)
         if kind in FIB_KINDS:
             fib_fields.fill(style["color"], options)
+        if kind == "channel":
+            channel_fields.fill(options)
         if kind in POSITION_KINDS:
             position_account.value = options["accountSize"]
             position_risk.value = options["risk"]
@@ -1429,6 +1432,9 @@ async def _build_index(
         fib_options: dict = {}
         if current["kind"] in FIB_KINDS:
             color, fib_options = fib_fields.values()
+        # Kanál: barva, šířka a styl čáry 0 a úrovně, prodloužení a pozadí ze záložky Style
+        if current["kind"] == "channel":
+            color, fib_options = channel_fields.values()
         return normalize_drawing_style(
             {
                 "color": color,
@@ -1458,7 +1464,8 @@ async def _build_index(
                     "lotSize": position_lot.value,
                     # Volby FRVP (jejich Extend Right přepíše prodloužení obdélníku)
                     **(frvp_fields.values() if current["kind"] == FRVP_KIND else {}),
-                    # Volby Fibonacci (přepíší šířku a styl čáry hodnotami trendové čáry)
+                    # Volby Fibonacci a kanálu (přepíší šířku a styl čáry hodnotami
+                    # trendové čáry, resp. čáry 0 kanálu)
                     **fib_options,
                 },
             },
@@ -1506,7 +1513,8 @@ async def _build_index(
             digits = max(0, min(8, int(decimals)))
         except (TypeError, ValueError):
             digits = 2
-        for field in (position_entry, position_target, position_stop, *fib_fields.price_fields):
+        for field in (position_entry, position_target, position_stop, *fib_fields.price_fields,
+                      *channel_fields.price_fields):
             field.format = f"%.{digits}f"
             field.props(f"step={10 ** -digits:.{digits}f}")
         return digits
@@ -1518,6 +1526,7 @@ async def _build_index(
         is_text = kind == "text"
         is_frvp = kind == FRVP_KIND
         is_fib = kind in FIB_KINDS
+        is_channel = kind == "channel"
         drawing_settings_title.text = title
         style_tab.props(f'label="{"Text" if is_text else "Inputs" if is_position or is_frvp else "Style"}"')
         drawing_tabs.value = style_tab
@@ -1529,9 +1538,14 @@ async def _build_index(
         # Fibonacci: vlastní Style (trendová čára, úrovně) a Coordinates (cena, bar)
         fib_style_fields.set_visibility(is_fib)
         fib_coords_fields.set_visibility(is_fib)
-        coords_tab.set_visibility(is_frvp or is_fib)
+        # Kanál: úrovně, prodloužení a pozadí; Coordinates s cenovým posunem druhé čáry
+        channel_style_fields.set_visibility(is_channel)
+        channel_coords_fields.set_visibility(is_channel)
+        coords_tab.set_visibility(is_frvp or is_fib or is_channel)
         text_fields.set_visibility(is_text)
-        line_fields.set_visibility(kind not in NO_LINE_KINDS and not is_position and not is_fib)
+        line_fields.set_visibility(
+            kind not in NO_LINE_KINDS and not is_position and not is_fib and not is_channel
+        )
         rect_fields.set_visibility(kind == "rect")
         position_fields.set_visibility(is_position)
         sticker_note.set_visibility(kind == "sticker")
@@ -1578,6 +1592,12 @@ async def _build_index(
             digits = set_price_decimals(payload.get("decimals"))
             fib_fields.fill_coordinates(points, bars, digits)
             state["drawing_settings"]["prices"] = [round(point["price"], digits) for point in points[:2]]
+        if kind == "channel":
+            # Zobrazené ceny a posun (pro porovnání při Ok – nezměněné hodnoty zůstanou přesné)
+            digits = set_price_decimals(payload.get("decimals"))
+            shown = channel_fields.fill_coordinates(points, bars, digits)
+            state["drawing_settings"]["prices"] = shown[:2] if shown else None
+            state["drawing_settings"]["offset"] = shown[2] if shown else None
         drawing_text.value = payload.get("text") or ""
         label_text.value = payload.get("text") or ""
         await show_drawing_dialog(kind, DRAWING_LABELS.get(kind, kind))
@@ -1627,6 +1647,21 @@ async def _build_index(
             for index, (time, point) in enumerate(zip(times, current["points"]))
         ]
 
+    async def channel_coordinate_points(
+        pane: ChartPane, current: dict, prices: list[float], bars: list[int], offset: float, line_changed: bool
+    ) -> list[dict] | None:
+        # Tři body kanálu ze záložky Coordinates: první čára z cen a barů
+        # (coordinate_points, nezměněná zůstane přesná); třetí bod svisle nad
+        # prvním bodem posunutý o cenový posun – druhá čára jím prochází
+        # rovnoběžně s první; None = převod barů selhal
+        line = current["points"][:2]
+        if line_changed:
+            line = await coordinate_points(pane, {**current, "bars": current["bars"][:2]}, bars, prices)
+            if line is None:
+                return None
+        third = {"time": line[0]["time"], "price": line[0]["price"] + offset}
+        return [*line, third]
+
     async def submit_drawing_settings() -> None:
         # Uloží nastavení kresby do databáze (nový text vytvoří) a promítne ho do grafů
         current = state.get("drawing_settings")
@@ -1670,6 +1705,18 @@ async def _build_index(
             prices, bars = coordinates
             if (prices, bars) != (current.get("prices"), current.get("bars")) and len(current["points"]) >= 2:
                 points = await coordinate_points(pane, current, bars, prices)
+                if points is None:
+                    return
+        # Kanál: změněné body první čáry nebo cenový posun druhé (Coordinates)
+        if kind == "channel" and current.get("offset") is not None:
+            coordinates = channel_fields.coordinates()
+            if coordinates is None:
+                ui.notify(tr("Zadejte ceny a čísla barů obou bodů a posun."), type="warning")
+                return
+            prices, bars, offset = coordinates
+            line_changed = (prices, bars) != (current.get("prices"), current.get("bars")[:2])
+            if line_changed or offset != current["offset"]:
+                points = await channel_coordinate_points(pane, current, prices, bars, offset, line_changed)
                 if points is None:
                     return
         drawing_preview.confirm()
@@ -4534,12 +4581,16 @@ async def _build_index(
                 # Fibonacci: trendová čára, úrovně, pozadí a popisky
                 fib_fields = FibFields()
                 fib_style_fields = fib_fields.build_style()
+                # Paralelní kanál: úrovně (středová čára), prodloužení a pozadí
+                channel_fields = ChannelFields()
+                channel_style_fields = channel_fields.build_style()
             with ui.tab_panel(frvp_style_tab).classes("tv-tab-panel"):
                 frvp_fields.build_style()
             with ui.tab_panel(coords_tab).classes("tv-tab-panel"):
                 # Coordinates: bary rozsahu FRVP, cena a bar bodů Fibonacci
                 frvp_coords_fields = frvp_fields.build_coordinates()
                 fib_coords_fields = fib_fields.build_coordinates()
+                channel_coords_fields = channel_fields.build_coordinates()
             with ui.tab_panel(label_tab).classes("tv-tab-panel"):
                 # Popisek čáry / obdélníku (jako v TradingView): barva, velikost,
                 # tučné, kurzíva, obsah a zarovnání vůči čáře

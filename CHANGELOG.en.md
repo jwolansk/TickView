@@ -2,6 +2,12 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.5.0
+
+- Parallel channel like in TradingView: a dashed middle line and more levels
+  (−0.25 to 1.25) with their own color and line, extend, background color and a
+  Coordinates tab (first line points and the second line's price offset).
+
 ## 0.4.1
 
 - Yahoo: weekly candles always start on Monday – they used to be built from the
