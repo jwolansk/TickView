@@ -6,12 +6,17 @@ timeframe, typ grafu, indikátory). Rozložení lze rychle přepínat; jedno je
 vždy aktivní. Se zapnutým automatickým ukládáním (Autosave) se do aktivního
 rozložení průběžně ukládá každá změna, jinak až příkazem Save layout.
 
+Každé rozložení má stálé id (přejmenování ho nemění), ke kterému patří kresby
+v databázi – kresby jednoho symbolu jsou tak v každém rozložení samostatné.
+
 Úložiště je JSON {"active": název, "autosave": bool, "items": [...]} v nastavení
 pod klíčem SAVED_LAYOUTS_KEY. Modul obsahuje jen čisté funkce – funkce měnící
 úložiště vrací nový slovník a vstup nemění.
 """
 
 import json
+import re
+import uuid
 
 from tickview.i18n import N_, plural, tr
 from tickview.logic.layouts import normalize_layout
@@ -21,6 +26,13 @@ from tickview.logic.styles import clean_name
 SAVED_LAYOUTS_KEY = "saved_layouts"
 # Kolik naposledy použitých rozložení ukazuje nabídka
 RECENT_LAYOUTS = 8
+# Platné id rozložení (hex z new_layout_id; jiné hodnoty se nahradí novým id)
+_LAYOUT_ID_PATTERN = re.compile(r"^[0-9a-f]{8,32}$")
+
+
+def new_layout_id() -> str:
+    """Nové náhodné id rozložení (12 hex znaků)."""
+    return uuid.uuid4().hex[:12]
 
 
 def _used_at(value) -> int:
@@ -37,14 +49,21 @@ def _normalize_saved_layout(data) -> dict | None:
     """Zkontroluje jedno uložené rozložení; neplatné (bez názvu) vrátí jako None.
 
     Parametry:
-        data: {"name", "config": konfigurace rozložení, "used_at"?}.
+        data: {"name", "config": konfigurace rozložení, "used_at"?, "id"?}
+            (chybějící nebo neplatné id = nové id).
     """
     if not isinstance(data, dict):
         return None
     name = clean_name(data.get("name"))
     if not name:
         return None
-    return {"name": name, "config": normalize_layout(data.get("config")), "used_at": _used_at(data.get("used_at"))}
+    layout_id = data.get("id")
+    if not isinstance(layout_id, str) or not _LAYOUT_ID_PATTERN.match(layout_id):
+        layout_id = new_layout_id()
+    return {
+        "name": name, "config": normalize_layout(data.get("config")), "used_at": _used_at(data.get("used_at")),
+        "id": layout_id,
+    }
 
 
 def load_saved_layouts(raw: str | None, current: dict, now_ms: int = 0) -> dict:
@@ -66,12 +85,15 @@ def load_saved_layouts(raw: str | None, current: dict, now_ms: int = 0) -> dict:
         data = {}
     # Rozložení se stejným názvem se nezdvojí – platí první výskyt
     items: list[dict] = []
+    seen_ids: set[str] = set()
     for item in data.get("items") if isinstance(data.get("items"), list) else []:
         layout = _normalize_saved_layout(item)
-        if layout and not find_saved_layout(items, layout["name"]):
+        # Stejný název ani stejné id se nezdvojí (kopie by sdílela kresby)
+        if layout and not find_saved_layout(items, layout["name"]) and layout["id"] not in seen_ids:
             items.append(layout)
+            seen_ids.add(layout["id"])
     if not items:
-        items = [{"name": tr("Výchozí"), "config": normalize_layout(current), "used_at": now_ms}]
+        items = [{"name": tr("Výchozí"), "config": normalize_layout(current), "used_at": now_ms, "id": new_layout_id()}]
     active = find_saved_layout(items, data.get("active")) or recent_saved_layouts(items, 1)[0]
     return {"active": active["name"], "autosave": bool(data.get("autosave", True)), "items": items}
 
@@ -117,8 +139,11 @@ def add_saved_layout(store: dict, name: str, config: dict, now_ms: int, overwrit
     existing = find_saved_layout(store["items"], clean)
     if existing and not overwrite:
         raise ValueError(tr("Rozložení „{name}“ už existuje.").format(name=clean))
-    # Přepsané rozložení si ponechá svůj název (velikost písmen) i místo v seznamu
-    layout = {"name": existing["name"] if existing else clean, "config": normalize_layout(config), "used_at": now_ms}
+    # Přepsané rozložení si ponechá svůj název (velikost písmen), id i místo v seznamu
+    layout = {
+        "name": existing["name"] if existing else clean, "config": normalize_layout(config), "used_at": now_ms,
+        "id": existing["id"] if existing else new_layout_id(),
+    }
     if existing:
         items = [layout if item is existing else item for item in store["items"]]
     else:

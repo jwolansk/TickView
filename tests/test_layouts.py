@@ -102,6 +102,27 @@ class SavedLayoutsTest(unittest.TestCase):
         store = delete_saved_layout(store, self.store["active"])
         self.assertEqual([item["name"] for item in store["items"]], ["akcie us"])
 
+    def test_layout_ids(self) -> None:
+        # Každé rozložení má stálé id: zachová ho uložení, přejmenování i přepsání kopií
+        store = add_saved_layout(self.store, "Akcie", self.current, now_ms=10)
+        ids = [item["id"] for item in store["items"]]
+        self.assertEqual(len(set(ids)), 2)
+        loaded = load_saved_layouts(dump_saved_layouts(store), self.current)
+        self.assertEqual([item["id"] for item in loaded["items"]], ids)
+        self.assertEqual(rename_saved_layout(store, "Akcie", "US")["items"][1]["id"], ids[1])
+        copied = add_saved_layout(store, "akcie", normalize_layout(None), now_ms=11, overwrite=True)
+        self.assertEqual(copied["items"][1]["id"], ids[1])
+        # Starší úložiště bez id (nebo s neplatným) dostane nové id; stejné id se nezdvojí
+        raw = json.loads(dump_saved_layouts(store))
+        raw["items"][0].pop("id")
+        raw["items"][1]["id"] = "zz"
+        raw["items"].append({"name": "Kopie", "config": None, "id": raw["items"][0].get("id", "abcdef12")})
+        raw["items"].append({"name": "Dvojče", "config": None, "id": "abcdef12"})
+        raw["items"].append({"name": "Trojče", "config": None, "id": "abcdef12"})
+        migrated = load_saved_layouts(json.dumps(raw), self.current)["items"]
+        self.assertEqual(len({item["id"] for item in migrated}), len(migrated))
+        self.assertNotIn("Trojče", [item["name"] for item in migrated])
+
     def test_activate_store_and_recent(self) -> None:
         store = add_saved_layout(self.store, "Krypto", normalize_layout(None), now_ms=10)
         # Uložení konfigurace mění jen aktivní rozložení
@@ -373,6 +394,40 @@ class DrawingsPerSymbolTest(unittest.TestCase):
                 self.assertEqual(len(await cache.load_drawings("binance", "BTCUSDT")), 2)
                 await cache.delete_drawing("binance", "BTCUSDT", first)
                 self.assertEqual(len(await cache.load_drawings("binance", "BTCUSDT")), 1)
+                await cache.close()
+
+        asyncio.run(scenario())
+
+    def test_drawings_per_layout(self) -> None:
+        # Kresby téhož symbolu jsou v každém rozložení samostatné; kopie a smazání rozložení
+        async def scenario() -> None:
+            with tempfile.TemporaryDirectory() as folder:
+                cache = KlineCache(Path(folder) / "t.db")
+                await cache.init()
+                # Starší kresby (bez rozložení) a kresba replaye
+                legacy = await cache.add_drawing("binance", "US500", "1h", "channel", [{"time": 1, "price": 2.0}])
+                await cache.add_drawing("replay-1", "US500", "1h", "hline", [{"time": 1, "price": 3.0}])
+                await cache.adopt_legacy_drawings("aaaaaaaa", ["bbbbbbbb"])
+                first = await cache.load_drawings("binance", "US500", "aaaaaaaa")
+                second = await cache.load_drawings("binance", "US500", "bbbbbbbb")
+                # Originál (id kvůli alertům) má aktivní rozložení, ostatní kopii
+                self.assertEqual([d["id"] for d in first], [legacy])
+                self.assertEqual(len(second), 1)
+                self.assertNotEqual(second[0]["id"], legacy)
+                self.assertEqual(len(await cache.load_drawings("replay-1", "US500")), 1)
+                # Druhé převzetí nic nezdvojí
+                await cache.adopt_legacy_drawings("aaaaaaaa", ["bbbbbbbb"])
+                self.assertEqual(len(await cache.load_drawings("binance", "US500", "bbbbbbbb")), 1)
+                # Nová kresba v jednom rozložení se v druhém neukáže
+                await cache.add_drawing("binance", "US500", "1h", "hline", [{"time": 5, "price": 1.0}], layout="aaaaaaaa")
+                self.assertEqual(len(await cache.load_drawings("binance", "US500", "aaaaaaaa")), 2)
+                self.assertEqual(len(await cache.load_drawings("binance", "US500", "bbbbbbbb")), 1)
+                # Kopie rozložení nahradí kresby cíle, smazání rozložení smaže jeho kresby
+                await cache.copy_layout_drawings("aaaaaaaa", "bbbbbbbb")
+                self.assertEqual(len(await cache.load_drawings("binance", "US500", "bbbbbbbb")), 2)
+                await cache.delete_layout_drawings("bbbbbbbb")
+                self.assertEqual(await cache.load_drawings("binance", "US500", "bbbbbbbb"), [])
+                self.assertEqual(len(await cache.load_drawings("binance", "US500", "aaaaaaaa")), 2)
                 await cache.close()
 
         asyncio.run(scenario())

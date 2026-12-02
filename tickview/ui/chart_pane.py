@@ -142,6 +142,12 @@ class ChartPane:
             return replay_drawing_source(session_id), self.symbol
         return self.provider_id, self.symbol
 
+    @property
+    def drawing_layout(self) -> str:
+        """Id uloženého rozložení kreseb – každé rozložení má kresby symbolu samostatně
+        ('' = kresby replaye, ty patří k session)."""
+        return "" if self.replay_session_id is not None else self.page.drawing_layout()
+
     def config(self) -> dict:
         """Stav grafu k uložení do konfigurace rozložení."""
         return {
@@ -419,7 +425,7 @@ class ChartPane:
                 self.fetch_session_history(
                     provider, symbol, timeframe, end_ms, min_count=min_count, seq=seq, cache_only=True
                 ),
-                self.cache.load_drawings(*self.drawing_owner),
+                self.cache.load_drawings(*self.drawing_owner, self.drawing_layout),
             )
             if seq != self.load_seq:
                 return
@@ -880,7 +886,7 @@ class ChartPane:
         if not self.provider_id or not self.symbol or self.closed:
             return
         if drawings is None:
-            drawings = await self.cache.load_drawings(*self.drawing_owner)
+            drawings = await self.cache.load_drawings(*self.drawing_owner, self.drawing_layout)
         visible = [drawing for drawing in drawings if drawing_visible(drawing["options"], self.timeframe)]
         await self.chart.set_drawings(visible)
 

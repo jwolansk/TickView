@@ -2,6 +2,12 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.5.1
+
+- Uložená rozložení mají kresby samostatně: kanál na US500 v jednom rozložení se
+  v jiném rozložení s US500 neukáže. Kopie rozložení převezme i kresby, smazání
+  je smaže; dosavadní kresby dostane každé rozložení jako výchozí stav.
+
 ## 0.5.0
 
 - Paralelní kanál jako v TradingView: přerušovaná středová čára a další úrovně

@@ -85,6 +85,7 @@ from tickview.logic.saved_layouts import (
     delete_saved_layout,
     describe_saved_layout,
     dump_saved_layouts,
+    find_saved_layout,
     load_saved_layouts,
     recent_saved_layouts,
     rename_saved_layout,
@@ -366,6 +367,12 @@ async def _build_index(
     saved_layouts_dump = dump_saved_layouts(saved_layouts)
     if saved_layouts_dump != saved_layouts_raw:
         await cache.set_setting(SAVED_LAYOUTS_KEY, saved_layouts_dump)
+    # Kresby z doby, kdy byly společné všem rozložením: originály dostane aktivní
+    # rozložení, ostatní kopie (ukážou totéž co dřív, dál se mění samostatně)
+    active_layout_id = active_saved_layout(saved_layouts)["id"]
+    await cache.adopt_legacy_drawings(
+        active_layout_id, [item["id"] for item in saved_layouts["items"] if item["id"] != active_layout_id]
+    )
     # Obsah pravého panelu (Watchlist / Alerty, "" = skrytý) a řazení alertů z minula
     saved_right_panel = await cache.get_setting("right_panel", "watchlist")
     if saved_right_panel not in RIGHT_PANELS:
@@ -471,6 +478,8 @@ async def _build_index(
     page = SimpleNamespace(
         cache=cache, state=state, show_status=pane_status, badge_changed=badge_changed,
         pane_slot=panes.index,
+        # Id aktivního uloženého rozložení – kresby patří k symbolu v rámci rozložení
+        drawing_layout=lambda: active_saved_layout(state["saved_layouts"])["id"],
     )
 
     # ---------- replay (backtest ručních obchodů) ----------
@@ -1613,7 +1622,7 @@ async def _build_index(
         targets = [item for item in panes if item is not skip and item.key and item.drawing_owner == owner]
         if not targets:
             return
-        drawings = await cache.load_drawings(*owner)
+        drawings = await cache.load_drawings(*owner, pane.drawing_layout)
         for item in targets:
             await item.reload_drawings(drawings)
 
@@ -1973,6 +1982,7 @@ async def _build_index(
                 style["color"],
                 payload.get("text"),
                 style["options"],
+                layout=pane.drawing_layout,
             )
             # Graf si kresbu spáruje podle lokálního id (další úpravy už jdou s id)
             if payload.get("localId") is not None:
@@ -3109,8 +3119,15 @@ async def _build_index(
         alert_form.update(
             {"id": alert["id"] if editing else None, "source": source, "symbol": symbol, "timeframe": timeframe}
         )
-        # Cíle: cena a čáry kreseb symbolu a timeframu alertu
-        drawings = [d for d in await cache.load_drawings(source, symbol) if d["kind"] in LINE_KINDS]
+        # Cíle: cena a čáry kreseb symbolu v aktivním rozložení; kresba upravovaného
+        # alertu z jiného rozložení se nabídne také (alert na ni dál platí)
+        drawings = [
+            d for d in await cache.load_drawings(source, symbol, pane.drawing_layout) if d["kind"] in LINE_KINDS
+        ]
+        saved_drawing = alert["target"].get("id") if alert and alert["target"]["type"] == "drawing" else None
+        if saved_drawing is not None and all(d["id"] != saved_drawing for d in drawings):
+            if extra := await cache.get_drawing(int(saved_drawing)):
+                drawings.append(extra)
         alert_form["drawing_kinds"] = {d["id"]: d["kind"] for d in drawings}
         options = {"value": tr("Cena (hodnota)")}
         for drawing in drawings:
@@ -3830,7 +3847,13 @@ async def _build_index(
         active().chart.set_layout_sync(state["sync"])
         show_layout()
         push_overview(reloaded)
-        await asyncio.gather(*(pane.reload_chart() for pane in reloaded), save_layout(), push_alert_lines())
+        # Grafy beze změny konfigurace (stejný symbol v obou rozloženích) si
+        # načtou kresby nového rozložení – kresby jsou v každém rozložení samostatné
+        await asyncio.gather(
+            *(pane.reload_chart() for pane in reloaded),
+            *(pane.reload_drawings() for pane in kept if pane not in reloaded and pane.key),
+            save_layout(), push_alert_lines(),
+        )
 
     async def switch_saved_layout(name: str) -> None:
         """Přepne na uložené rozložení (bez Autosave se neuložené změny zahodí)."""
@@ -3852,7 +3875,12 @@ async def _build_index(
 
     def make_saved_layout_delete(name: str):
         async def _handler(_event=None) -> None:
-            await store_saved_layouts(delete_saved_layout(state["saved_layouts"], name))
+            store = state["saved_layouts"]
+            target = find_saved_layout(store["items"], name)
+            await store_saved_layouts(delete_saved_layout(store, name))
+            # Kresby smazaného rozložení už nikdo neuvidí
+            if target:
+                await cache.delete_layout_drawings(target["id"])
             show_status(tr("Rozložení „{name}“ smazáno.").format(name=name))
 
         return _handler
@@ -3913,9 +3941,14 @@ async def _build_index(
                     return
                 # Kopie do jiného existujícího rozložení ho přepíše (počet rozložení se nezmění)
                 overwritten = mode == "copy" and store["active"] != current and len(store["items"]) == len(previous["items"])
+                source_id, target_id = active_saved_layout(previous)["id"], active_saved_layout(store)["id"]
                 await store_saved_layouts(store)
                 if mode == "create":
                     await apply_layout_config(active_saved_layout(store)["config"])
+                elif mode == "copy" and target_id != source_id:
+                    # Kopie převezme i kresby (nová id); grafy zobrazí kresby kopie
+                    await cache.copy_layout_drawings(source_id, target_id)
+                    await asyncio.gather(*(pane.reload_drawings() for pane in panes if pane.key))
                 message = tr("Rozložení „{name}“ přepsáno.") if overwritten else tr("Rozložení „{name}“.")
                 show_status(message.format(name=store["active"]))
 

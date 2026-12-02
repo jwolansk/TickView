@@ -2,6 +2,12 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.5.1
+
+- Saved layouts keep their own drawings: a channel on US500 in one layout no longer
+  shows up in another layout with US500. Copying a layout copies its drawings, deleting
+  it deletes them; every layout starts with the existing drawings.
+
 ## 0.5.0
 
 - Parallel channel like in TradingView: a dashed middle line and more levels

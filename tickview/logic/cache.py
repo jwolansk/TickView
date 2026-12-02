@@ -162,7 +162,8 @@ DEFAULT_WATCHLIST_NAME = "Watchlist"
 # Migrace pro starší databáze: sloupce color, text a options (JSON se šířkou
 # a stylem čáry) v tabulce drawings, indicators v replay_sessions a sekce
 # s vlastním pořadím (section_id, position ve watchlist_items, free_position
-# = pořadí skupiny symbolů bez sekce ve watchlists) – přidané
+# = pořadí skupiny symbolů bez sekce ve watchlists), layout v drawings
+# (id uloženého rozložení, ke kterému kresba patří) – přidané
 # dodatečně, CREATE TABLE IF NOT EXISTS je do existující tabulky nepřidá
 _MIGRATIONS = """
 ALTER TABLE drawings ADD COLUMN color TEXT;
@@ -172,12 +173,18 @@ ALTER TABLE replay_sessions ADD COLUMN indicators TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE watchlist_items ADD COLUMN section_id INTEGER;
 ALTER TABLE watchlist_items ADD COLUMN position INTEGER;
 ALTER TABLE watchlists ADD COLUMN free_position INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE drawings ADD COLUMN layout TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_drawings_layout ON drawings (layout);
 """
+
+
+# Předpona zdroje (sloupec source) kreseb session replaye
+REPLAY_SOURCE_PREFIX = "replay-"
 
 
 def replay_drawing_source(session_id: int) -> str:
     """Zdroj (sloupec source) kreseb session replaye – kresby replaye jsou oddělené od živých."""
-    return f"replay-{session_id}"
+    return f"{REPLAY_SOURCE_PREFIX}{session_id}"
 
 
 class KlineCache:
@@ -468,13 +475,14 @@ class KlineCache:
 
     # ---------- kreslení ----------
 
-    # Kresby patří k symbolu (jako v TradingView) a jsou vidět na všech
-    # timeframech podle své viditelnosti; sloupec timeframe drží jen
-    # timeframe, na kterém kresba vznikla
+    # Kresby patří k symbolu v rámci uloženého rozložení (jako v TradingView)
+    # a jsou vidět na všech timeframech podle své viditelnosti; sloupec
+    # timeframe drží jen timeframe, na kterém kresba vznikla, sloupec layout
+    # id rozložení ('' = kresby replaye, které patří k session)
 
-    async def load_drawings(self, source: str, symbol: str) -> list[dict]:
-        """Vrátí kresby uložené k symbolu (všechny timeframy), seřazené podle id."""
-        rows = await self._run(self._load_drawings_sync, source, symbol)
+    async def load_drawings(self, source: str, symbol: str, layout: str = "") -> list[dict]:
+        """Vrátí kresby uložené k symbolu v rozložení layout (všechny timeframy), seřazené podle id."""
+        rows = await self._run(self._load_drawings_sync, source, symbol, layout)
         # body kresby jsou uložené jako JSON (čas v sekundách UTC + cena)
         return [
             {
@@ -489,14 +497,14 @@ class KlineCache:
             for row in rows
         ]
 
-    def _load_drawings_sync(self, source: str, symbol: str):
+    def _load_drawings_sync(self, source: str, symbol: str, layout: str):
         cur = self._conn.execute(
             """
             SELECT id, kind, points, color, text, options FROM drawings
-            WHERE source = ? AND symbol = ?
+            WHERE source = ? AND symbol = ? AND layout = ?
             ORDER BY id
             """,
-            (source, symbol),
+            (source, symbol, layout),
         )
         return cur.fetchall()
 
@@ -510,15 +518,17 @@ class KlineCache:
         color: Optional[str] = None,
         text: Optional[str] = None,
         options: Optional[dict] = None,
+        layout: str = "",
     ) -> int:
         """Uloží jednu kresbu (typ + body + barva + volitelný text a volby); vrátí její id.
 
         Parametry:
             timeframe: timeframe, na kterém kresba vznikla (zobrazení řídí viditelnost v options).
+            layout: id uloženého rozložení kresby ('' = kresba replaye).
         """
         async with self._lock:
             return await asyncio.to_thread(
-                self._add_drawing_sync, source, symbol, timeframe, kind, points, color, text, options
+                self._add_drawing_sync, source, symbol, timeframe, kind, points, color, text, options, layout
             )
 
     def _add_drawing_sync(
@@ -531,14 +541,16 @@ class KlineCache:
         color: Optional[str],
         text: Optional[str],
         options: Optional[dict],
+        layout: str,
     ) -> int:
         # Volby (šířka, styl čáry, písmo, viditelnost) jako JSON; bez voleb NULL jako u starších kreseb
         cur = self._conn.execute(
             """
-            INSERT INTO drawings (source, symbol, timeframe, kind, points, color, text, options)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO drawings (source, symbol, timeframe, kind, points, color, text, options, layout)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (source, symbol, timeframe, kind, json.dumps(points), color, text, json.dumps(options) if options else None),
+            (source, symbol, timeframe, kind, json.dumps(points), color, text,
+             json.dumps(options) if options else None, layout),
         )
         self._conn.commit()
         return int(cur.lastrowid)
@@ -587,6 +599,62 @@ class KlineCache:
             "DELETE FROM drawings WHERE id = ? AND source = ? AND symbol = ?",
             (drawing_id, source, symbol),
         )
+
+    def _copy_layout_drawings_sync(self, source_layout: str, target_layout: str) -> None:
+        # Kopie všech kreseb rozložení (nová id) – v jedné transakci s voláním
+        self._conn.execute(
+            """
+            INSERT INTO drawings (source, symbol, timeframe, kind, points, color, text, options, layout)
+            SELECT source, symbol, timeframe, kind, points, color, text, options, ? FROM drawings
+            WHERE layout = ?
+            """,
+            (target_layout, source_layout),
+        )
+
+    async def copy_layout_drawings(self, source_layout: str, target_layout: str) -> None:
+        """Nahradí kresby rozložení target_layout kopiemi kreseb rozložení source_layout
+        (Make a copy, kopie do existujícího rozložení)."""
+
+        def copy_sync() -> None:
+            with self._conn:
+                self._delete_layout_drawings_sync(target_layout)
+                self._copy_layout_drawings_sync(source_layout, target_layout)
+
+        await self._run(copy_sync)
+
+    def _delete_layout_drawings_sync(self, layout: str) -> None:
+        self._conn.execute("DELETE FROM drawings WHERE layout = ?", (layout,))
+
+    async def delete_layout_drawings(self, layout: str) -> None:
+        """Smaže všechny kresby smazaného rozložení."""
+
+        def delete_sync() -> None:
+            with self._conn:
+                self._delete_layout_drawings_sync(layout)
+
+        await self._run(delete_sync)
+
+    async def adopt_legacy_drawings(self, active_layout: str, other_layouts: list[str]) -> None:
+        """Přiřadí kresby z doby před oddělením rozložení (layout '') rozložením.
+
+        Původní kresby (a s nimi alerty na ně) dostane aktivní rozložení,
+        ostatní rozložení jejich kopie – každé rozložení tak ukazuje totéž co
+        dřív a dál se mění samostatně. Kresby replaye (zdroj replay-…) patří
+        k session a zůstanou beze změny.
+        """
+
+        def adopt_sync() -> None:
+            with self._conn:
+                cur = self._conn.execute(
+                    "UPDATE drawings SET layout = ? WHERE layout = '' AND source NOT LIKE ?",
+                    (active_layout, REPLAY_SOURCE_PREFIX + "%"),
+                )
+                # Bez starých kreseb se nic nekopíruje (kopie by zdvojila kresby rozložení)
+                if cur.rowcount:
+                    for layout in other_layouts:
+                        self._copy_layout_drawings_sync(active_layout, layout)
+
+        await self._run(adopt_sync)
 
     async def get_drawing(self, drawing_id: int) -> Optional[dict]:
         """Vrátí kresbu podle id {"id", "source", "symbol", "timeframe", "kind", "points"}, nebo None."""
