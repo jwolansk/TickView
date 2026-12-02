@@ -12,15 +12,21 @@ from typing import Optional
 
 from tickview.providers.base import TIMEFRAME_MS, Candle
 
-# Timeframe barů zdroje objemu pro timeframe grafu: 4h se skládá z hodinových
-# (4h svíčky IBKR po víkendu nezačínají na stejné hodině jako u brokera)
+# Timeframe barů zdroje objemu pro timeframe grafu: 4h (a 2h, 3h) se skládá
+# z hodinových (4h svíčky IBKR po víkendu nezačínají na stejné hodině jako
+# u brokera), 45m z 15m; měsíční svíčky objem z jiného zdroje nedostávají
 VOLUME_TIMEFRAMES = {
     "1m": "1m",
     "2m": "2m",
+    "3m": "3m",
     "5m": "5m",
     "10m": "10m",
     "15m": "15m",
+    "30m": "30m",
+    "45m": "15m",
     "1h": "1h",
+    "2h": "1h",
+    "3h": "1h",
     "4h": "1h",
     "1D": "1D",
     "1W": "1W",

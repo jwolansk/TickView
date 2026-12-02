@@ -67,11 +67,15 @@ GET_ACCOUNTS_BY_TOKEN_REQ = 2149
 ACCOUNT_DISCONNECT_EVENT = 2164
 
 # Perioda trendbarů (ProtoOATrendbarPeriod) pro kanonické timeframy aplikace
-PERIODS = {"1m": 1, "2m": 2, "5m": 5, "10m": 6, "15m": 7, "1h": 9, "4h": 10, "1D": 12, "1W": 13}
+PERIODS = {"1m": 1, "2m": 2, "3m": 3, "5m": 5, "10m": 6, "15m": 7, "30m": 8, "1h": 9, "4h": 10, "1D": 12,
+           "1W": 13, "1M": 14}
+# Timeframy, které Open API nemá: skládají se z kratších period (kanonický -> základní)
+AGGREGATED = {"45m": "15m", "2h": "1h", "3h": "1h", "3M": "1M", "6M": "1M", "12M": "1M"}
 # Nejdelší interval jednoho dotazu na trendbary podle periody (ms; hodnoty
 # z oficiálního SDK Spotware – dokumentace je neuvádí)
-MAX_RANGE_MS = {1: 302_400_000, 2: 302_400_000, 5: 302_400_000, 6: 21_168_000_000, 7: 21_168_000_000,
-                9: 21_168_000_000, 10: 31_622_400_000, 12: 31_622_400_000, 13: 158_112_000_000}
+MAX_RANGE_MS = {1: 302_400_000, 2: 302_400_000, 3: 302_400_000, 5: 302_400_000, 6: 21_168_000_000,
+                7: 21_168_000_000, 8: 21_168_000_000, 9: 21_168_000_000, 10: 31_622_400_000,
+                12: 31_622_400_000, 13: 158_112_000_000, 14: 158_112_000_000}
 # Ceny v protokolu jsou celá čísla v jednotkách 1/100000
 PRICE_SCALE = 100_000
 
@@ -702,7 +706,10 @@ class CTraderProvider(DataProvider):
     is_live = True
 
     def __init__(self) -> None:
+        # Nativní periody a složené timeframy (bez periody, viz self.aggregated)
         self.timeframes = {timeframe: str(period) for timeframe, period in PERIODS.items()}
+        self.timeframes.update({timeframe: None for timeframe in AGGREGATED})
+        self.aggregated = dict(AGGREGATED)
         self._config = load_config().get("ctrader") or {}
         self.client = CTraderClient(self._config)
         # Dohledané symboly objemu (symbol IBKR -> symbol u brokera / None) a ceny watchlistu
@@ -804,6 +811,8 @@ class CTraderProvider(DataProvider):
         doplní se rozpracovaná svíčka ze živého odběru (scanner a watchlist
         jinak počítají s poslední uzavřenou svíčkou jako s běžící).
         """
+        if timeframe in self.aggregated:
+            return await self._aggregated_history(symbol, timeframe, start_ms, end_ms)
         period = PERIODS[timeframe]
         step_ms = TIMEFRAME_MS[timeframe]
         now_ms = utc_now_ms()
@@ -849,7 +858,10 @@ class CTraderProvider(DataProvider):
         return result
 
     def stream(self, symbol: str, timeframe: str) -> AsyncIterator[StreamItem]:
-        """Živá (rozpracovaná) svíčka timeframu ze spot událostí a stavové zprávy spojení."""
+        """Živá (rozpracovaná) svíčka timeframu ze spot událostí a stavové zprávy spojení;
+        složené timeframy se skládají ze streamu základní periody."""
+        if timeframe in self.aggregated:
+            return self._aggregated_stream(symbol, timeframe)
         return self._stream(symbol, PERIODS[timeframe])
 
     async def _stream(self, symbol: str, period: int) -> AsyncIterator[StreamItem]:

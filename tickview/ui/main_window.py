@@ -111,6 +111,7 @@ from tickview.logic.styles import (
     CHART_TYPES,
     DEFAULT_DRAWING_COLOR,
     DEFAULT_FAVORITE_CHART_TYPES,
+    DEFAULT_FAVORITE_TIMEFRAMES,
     DEFAULT_FONT_SIZE,
     DEFAULT_LINE_WIDTH,
     DEFAULT_TEXT_BACKGROUND,
@@ -392,7 +393,9 @@ async def _build_index(
         "favorite_chart_types": load_favorites(
             await cache.get_setting("favorite_chart_types"), list(CHART_TYPES), DEFAULT_FAVORITE_CHART_TYPES
         ),
-        "favorite_timeframes": load_favorites(await cache.get_setting("favorite_timeframes"), TIMEFRAMES, TIMEFRAMES),
+        "favorite_timeframes": load_favorites(
+            await cache.get_setting("favorite_timeframes"), TIMEFRAMES, DEFAULT_FAVORITE_TIMEFRAMES
+        ),
         # Oblíbené indikátory (hvězdička v nabídce indikátorů); neznámé druhy se
         # nefiltrují, aby se dočasně nenačtený vlastní indikátor neztratil z oblíbených
         "favorite_indicators": load_favorites(await cache.get_setting("favorite_indicators"), None),
@@ -960,7 +963,7 @@ async def _build_index(
         mark_active(timeframe_items, current)
 
     def build_timeframe_menu(supported: list[str]) -> None:
-        # Nabídka podporovaných timeframů po sekcích (Minuty, Hodiny, Dny) s hvězdičkami
+        # Nabídka podporovaných timeframů po sekcích (Sekundy, Minuty, Hodiny, Dny) s hvězdičkami
         timeframe_menu.clear()
         timeframe_items.clear()
         with timeframe_menu:

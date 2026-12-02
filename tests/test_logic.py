@@ -67,6 +67,7 @@ from tickview.providers.base import (
     aggregate_candles,
     background_requests,
     fresh_tail,
+    period_start,
     poll_latest_candles,
     utc_now_ms,
 )
@@ -429,12 +430,32 @@ class AggregationTest(unittest.TestCase):
             Candle(60_000, 2, 4, 1.5, 3, 5),
             Candle(120_000, 3, 3.5, 2.5, 2.8, 1),
         ]
-        merged = aggregate_candles(list(reversed(candles)), TIMEFRAME_MS["2m"])
+        merged = aggregate_candles(list(reversed(candles)), "2m")
         self.assertEqual([c.open_time for c in merged], [0, 120_000])
         first = merged[0]
         self.assertEqual((first.open, first.high, first.low, first.close, first.volume), (1, 4, 0.5, 3, 15))
         # Vstupní svíčky se nemění (sloučení pracuje s kopiemi)
         self.assertEqual(candles[0].volume, 10)
+
+    def test_aggregate_months(self) -> None:
+        # Měsíční bary (i otevřené před půlnocí UTC v pásmu burzy) do čtvrtletí a roku
+        def ms(*args) -> int:
+            return int(datetime(*args, tzinfo=timezone.utc).timestamp() * 1000)
+
+        candles = [
+            Candle(ms(2025, 12, 31, 23), 1, 2, 0.5, 1.5, 1),  # leden (Evropa, půlnoc místního času)
+            Candle(ms(2026, 2, 2), 1.5, 3, 1, 2.5, 2),  # únor (první obchodní den)
+            Candle(ms(2026, 3, 1, 5), 2.5, 2.8, 2, 2.2, 3),  # březen (New York)
+            Candle(ms(2026, 4, 1), 2.2, 2.4, 2.1, 2.3, 4),  # duben = další čtvrtletí
+        ]
+        quarters = aggregate_candles(candles, "3M")
+        self.assertEqual([c.open_time for c in quarters], [ms(2026, 1, 1), ms(2026, 4, 1)])
+        first = quarters[0]
+        self.assertEqual((first.open, first.high, first.low, first.close, first.volume), (1, 3, 0.5, 2.2, 6))
+        self.assertEqual([c.open_time for c in aggregate_candles(candles, "12M")], [ms(2026, 1, 1)])
+        self.assertEqual(period_start(ms(2026, 8, 15), "6M"), ms(2026, 7, 1))
+        # Pevné timeframy se zarovnávají na délku od epochy (45m = 32 svíček denně)
+        self.assertEqual(period_start(ms(2026, 1, 1, 0, 50), "45m"), ms(2026, 1, 1, 0, 45))
 
 
 class SessionsTest(unittest.TestCase):

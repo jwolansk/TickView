@@ -110,7 +110,7 @@ class AlertLogicTest(unittest.TestCase):
             {"trigger": "always"},
             {"target": {"type": "value", "price": "x"}},
             {"target": {"type": "drawing", "id": 1, "kind": "rect"}},
-            {"timeframe": "3m"},
+            {"timeframe": "7m"},
             {"notify": {"webhook": "ftp://x"}},
             {"message": "x" * 1001},
         ):

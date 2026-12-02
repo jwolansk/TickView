@@ -19,6 +19,7 @@ from tickview.logic.sessions import SESSION_RTH, filter_session, in_session
 from tickview.logic.styles import drawing_visible
 from tickview.providers import get_provider, provider_code
 from tickview.providers.base import (
+    MONTH_TIMEFRAMES,
     TIMEFRAME_MS,
     Candle,
     StreamStatus,
@@ -191,11 +192,16 @@ class ChartPane:
     # ---------- symbol a nadpis ----------
 
     def timeframes(self) -> list[str]:
-        """Timeframy, které graf může zobrazit: timeframy zdroje, v replayi ne jemnější než přesnost replaye."""
+        """Timeframy, které graf může zobrazit: timeframy zdroje, v replayi ne jemnější
+        než přesnost replaye a bez měsíčních (replay skládá svíčky grafu po pevných
+        délkách, kalendářní měsíce neumí)."""
         available = list(self.provider.timeframes) if self.provider else []
         if self.replay_covers():
             base = self.page.replay.base_tf
-            available = [timeframe for timeframe in available if not is_finer(timeframe, base)]
+            available = [
+                timeframe for timeframe in available
+                if not is_finer(timeframe, base) and timeframe not in MONTH_TIMEFRAMES
+            ]
         return available
 
     def set_timeframe(self, value: str) -> bool:

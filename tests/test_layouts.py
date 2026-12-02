@@ -168,7 +168,7 @@ class LayoutTest(unittest.TestCase):
             "active": 7,
             "panes": [
                 {"symbol": "binance:ETHUSDT", "timeframe": "15m", "chart_type": "nope"},
-                {"symbol": "bad", "timeframe": "3m"},
+                {"symbol": "bad", "timeframe": "7m"},
             ],
         }
         layout = normalize_layout(raw)

@@ -2,6 +2,11 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.4.0
+
+- Další timeframy jako v TradingView: sekundy (1s–45s, Binance), 3m, 30m, 45m,
+  2h, 3h a měsíce 1M, 3M, 6M, 12M; nabídka ukazuje jen ty, které zdroj grafu umí.
+
 ## 0.3.0
 
 - Uložená rozložení jako v TradingView: více pojmenovaných rozložení grafů (každé

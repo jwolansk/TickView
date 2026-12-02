@@ -7,27 +7,53 @@ from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from typing import AsyncIterator, Awaitable, Callable, Optional, Union
 
 import numpy as np
 
 from tickview.i18n import tr
 
-# Kanonické timeframy aplikace; každý zdroj si je mapuje na vlastní API hodnoty
-CANONICAL_TIMEFRAMES = ("1m", "2m", "5m", "10m", "15m", "1h", "4h", "1D", "1W")
+DAY_MS = 86_400_000
 
-# Délka timeframeu v milisekundách (UTC), klíč = kanonický timeframe
+# Měsíční timeframy a počet měsíců jejich období (svíčky se zarovnávají na
+# kalendářní měsíce, ne na pevnou délku od epochy – viz period_start)
+MONTH_TIMEFRAMES = {"1M": 1, "3M": 3, "6M": 6, "12M": 12}
+
+# Délka timeframeu v milisekundách (UTC), klíč = kanonický timeframe.
+# Měsíce mají horní odhad 31 dní na měsíc: svíčka se tak nikdy nepovažuje
+# za uzavřenou dřív, než období skutečně skončí (is_closed, cache)
 TIMEFRAME_MS = {
+    "1s": 1_000,
+    "5s": 5_000,
+    "10s": 10_000,
+    "15s": 15_000,
+    "30s": 30_000,
+    "45s": 45_000,
     "1m": 60_000,
     "2m": 120_000,
+    "3m": 180_000,
     "5m": 300_000,
     "10m": 600_000,
     "15m": 900_000,
+    "30m": 1_800_000,
+    "45m": 2_700_000,
     "1h": 3_600_000,
+    "2h": 7_200_000,
+    "3h": 10_800_000,
     "4h": 14_400_000,
-    "1D": 86_400_000,
-    "1W": 604_800_000,
+    "1D": DAY_MS,
+    "1W": 7 * DAY_MS,
+    **{timeframe: months * 31 * DAY_MS for timeframe, months in MONTH_TIMEFRAMES.items()},
 }
+
+# Kanonické timeframy aplikace (od nejkratšího); každý zdroj si je mapuje na vlastní API hodnoty
+CANONICAL_TIMEFRAMES = tuple(TIMEFRAME_MS)
+
+# Měsíční bary zdrojů začínají až o několik hodin dřív (půlnoc v pásmu burzy
+# nebo brokera východně od UTC) nebo o pár dní později (první obchodní den);
+# při zařazení do kalendářního měsíce se proto čas posune o tuto rezervu
+MONTH_BAR_TOLERANCE_MS = 3 * DAY_MS
 
 # Hlavní obchodní seance amerických akcií (RTH): pásmo, otevření, zavření
 US_EQUITY_SESSION = ("America/New_York", "09:30", "16:00")
@@ -133,19 +159,50 @@ def fresh_tail(shown: list["Candle"], fresh: list["Candle"]) -> Optional[list["C
     ]
 
 
-def aggregate_candles(candles: list["Candle"], step_ms: int) -> list["Candle"]:
-    """Sloučí kratší svíčky do delšího timeframu (např. 1m → 2m, 5m → 10m).
+def period_start(time_ms: int, timeframe: str) -> int:
+    """Začátek období timeframu, do kterého patří čas time_ms (UTC ms).
 
-    Svíčky se seskupí podle začátku období zarovnaného na step_ms od epochy
-    (UTC); open = první, close = poslední, high/low = extrémy, objem = součet.
+    Pevné timeframy se zarovnávají na svou délku od epochy (UTC). Měsíční
+    timeframy na kalendářní měsíce UTC (3M = čtvrtletí, 6M = pololetí,
+    12M = rok); čas se nejdřív posune o MONTH_BAR_TOLERANCE_MS, aby měsíční
+    bar zdroje otevřený pár hodin před půlnocí UTC 1. dne (pásmo burzy)
+    patřil do správného měsíce. Funkce je proto určená pro zařazení
+    měsíčních barů, ne libovolných kratších svíček.
+
+    Parametry:
+        time_ms: čas v ms UTC (typicky otevření svíčky).
+        timeframe: kanonický timeframe cílového období.
+    """
+    months = MONTH_TIMEFRAMES.get(timeframe)
+    if months is None:
+        step_ms = TIMEFRAME_MS[timeframe]
+        return time_ms - time_ms % step_ms
+    # Pořadové číslo měsíce od roku 0 zaokrouhlené dolů na násobek délky období
+    shifted = datetime.fromtimestamp((time_ms + MONTH_BAR_TOLERANCE_MS) / 1000, tz=timezone.utc)
+    month_index = shifted.year * 12 + shifted.month - 1
+    month_index -= month_index % months
+    start = datetime(month_index // 12, month_index % 12 + 1, 1, tzinfo=timezone.utc)
+    return int(start.timestamp() * 1000)
+
+
+def aggregate_candles(candles: list["Candle"], timeframe: str) -> list["Candle"]:
+    """Sloučí kratší svíčky do delšího timeframu (např. 1m → 2m, 1M → 3M).
+
+    Svíčky se seskupí podle začátku období (period_start); open = první,
+    close = poslední, high/low = extrémy, objem = součet.
 
     Parametry:
         candles: svíčky kratšího timeframu (pořadí nevadí).
-        step_ms: délka cílového timeframu v ms.
+        timeframe: kanonický cílový timeframe.
     """
     merged: list[Candle] = []
+    # Pevný timeframe stačí zarovnat na délku (bez volání period_start pro každou svíčku)
+    step_ms = None if timeframe in MONTH_TIMEFRAMES else TIMEFRAME_MS[timeframe]
     for candle in sorted(candles, key=lambda item: item.open_time):
-        bucket = candle.open_time - candle.open_time % step_ms
+        if step_ms is None:
+            bucket = period_start(candle.open_time, timeframe)
+        else:
+            bucket = candle.open_time - candle.open_time % step_ms
         if merged and merged[-1].open_time == bucket:
             last = merged[-1]
             last.high = max(last.high, candle.high)
@@ -157,6 +214,13 @@ def aggregate_candles(candles: list["Candle"], step_ms: int) -> list["Candle"]:
                 Candle(bucket, candle.open, candle.high, candle.low, candle.close, candle.volume)
             )
     return merged
+
+
+def period_fetch_start(time_ms: int, timeframe: str) -> int:
+    """Od kdy stahovat základní svíčky období s časem time_ms (měsíce s rezervou
+    na bary otevřené před půlnocí UTC, viz MONTH_BAR_TOLERANCE_MS)."""
+    start = period_start(time_ms, timeframe)
+    return start - MONTH_BAR_TOLERANCE_MS if timeframe in MONTH_TIMEFRAMES else start
 
 
 # Filtr chybných knotů (clip_spikes): knot je chybný, když je delší než
@@ -204,7 +268,7 @@ def clip_spikes(candles: list["Candle"]) -> None:
 
 def poll_seconds_for(timeframe: str) -> float:
     """Vrátí interval pollingu pro timeframe (denní/týdenní data stačí obnovovat řidčeji)."""
-    return POLL_SECONDS_DAILY if timeframe in ("1D", "1W") else POLL_SECONDS_INTRADAY
+    return POLL_SECONDS_DAILY if TIMEFRAME_MS[timeframe] >= DAY_MS else POLL_SECONDS_INTRADAY
 
 
 def clean_float32_price(value: float) -> float:
@@ -438,11 +502,10 @@ class DataProvider(ABC):
         začíná před start_ms, se nevrací (patří do předchozího úseku).
         """
         base_timeframe = self.aggregated[timeframe]
-        step_ms = TIMEFRAME_MS[timeframe]
-        fetch_start = start_ms - start_ms % step_ms
-        fetch_end = min(end_ms - end_ms % step_ms + step_ms - 1, utc_now_ms())
+        fetch_start = period_fetch_start(start_ms, timeframe)
+        fetch_end = min(period_start(end_ms, timeframe) + TIMEFRAME_MS[timeframe] - 1, utc_now_ms())
         base = await self.history(symbol, base_timeframe, fetch_start, max(fetch_end, start_ms))
-        return [c for c in aggregate_candles(base, step_ms) if start_ms <= c.open_time <= end_ms]
+        return [c for c in aggregate_candles(base, timeframe) if start_ms <= c.open_time <= end_ms]
 
     async def _aggregated_stream(self, symbol: str, timeframe: str) -> AsyncIterator[StreamItem]:
         """Živý stream složeného timeframu nad streamem základního timeframu.
@@ -453,29 +516,32 @@ class DataProvider(ABC):
         Stavové zprávy (výpadek / obnovení) předává beze změny.
         """
         base_timeframe = self.aggregated[timeframe]
-        step_ms = TIMEFRAME_MS[timeframe]
         bucket: Optional[int] = None
         parts: dict[int, Candle] = {}
         async for item in self.stream(symbol, base_timeframe):
             if isinstance(item, StreamStatus):
                 yield item
                 continue
-            item_bucket = item.open_time - item.open_time % step_ms
+            item_bucket = period_start(item.open_time, timeframe)
             if bucket is not None and item_bucket < bucket:
                 # Opožděná část už uzavřeného období – ignorujeme
                 continue
             if bucket is None or item_bucket > bucket:
                 bucket = item_bucket
                 parts = {}
-                if item.open_time > bucket:
+                fetch_start = period_fetch_start(item.open_time, timeframe)
+                if item.open_time > fetch_start:
                     # Chybí začátek období → doplníme z historie základního timeframu
                     try:
-                        seed = await self.history(symbol, base_timeframe, bucket, item.open_time - 1)
+                        seed = await self.history(symbol, base_timeframe, fetch_start, item.open_time - 1)
                     except Exception:
                         seed = []
-                    parts.update({c.open_time: c for c in seed if bucket <= c.open_time < item.open_time})
+                    parts.update({
+                        c.open_time: c for c in seed
+                        if c.open_time < item.open_time and period_start(c.open_time, timeframe) == bucket
+                    })
             parts[item.open_time] = item
-            yield aggregate_candles(list(parts.values()), step_ms)[0]
+            yield aggregate_candles(list(parts.values()), timeframe)[0]
 
     def is_live_for(self, timeframe: str) -> bool:
         """Zda jsou živá data pro daný timeframe skutečně živá (štítek „živě“)."""

@@ -376,7 +376,7 @@ window.TickViewChart = (function () {
   const DATE_OPTIONS = {
     crosshair: {
       weekday: 'short', day: 'numeric', month: 'short', year: '2-digit',
-      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
     },
     year: { year: 'numeric' },
     month: { month: 'short' },
@@ -418,11 +418,13 @@ window.TickViewChart = (function () {
     return parts;
   }
 
-  // Popisek crosshairu na časové ose: „po 17. lis '26 04:15“ (denní bez času)
-  function formatCrosshairTime(timeZone, time, daily) {
+  // Popisek crosshairu na časové ose: „po 17. lis '26 04:15“ (denní bez času,
+  // sekundové timeframy i se sekundami)
+  function formatCrosshairTime(timeZone, time, daily, withSeconds) {
     const p = dateParts(timeZone, time, 'crosshair');
     const date = p.weekday + ' ' + p.day + DAY_SUFFIX + ' ' + p.month + " '" + p.year;
-    return daily ? date : date + '  ' + p.hour + ':' + p.minute;
+    if (daily) return date;
+    return date + '  ' + p.hour + ':' + p.minute + (withSeconds ? ':' + p.second : '');
   }
 
   // Popisky značek časové osy podle typu (rok, měsíc, den, čas)
@@ -444,14 +446,19 @@ window.TickViewChart = (function () {
     return 'UTC' + offset;
   }
 
-  // Nastaví formátování času grafu podle pásma; denní a týdenní svíčky
-  // (půlnoc UTC) se ukazují vždy v UTC, jinak by spadly na předchozí den
+  // Nastaví formátování času grafu podle pásma; denní a delší svíčky
+  // (půlnoc UTC) se ukazují vždy v UTC, jinak by spadly na předchozí den.
+  // Sekundové timeframy ukazují na ose i v crosshairu sekundy
   function applyTimezone(s) {
     const daily = s.stepSeconds >= 86400;
+    const withSeconds = s.stepSeconds < 60;
     const zone = daily ? 'UTC' : s.timezone;
     s.chart.applyOptions({
-      localization: { timeFormatter: (time) => formatCrosshairTime(zone, time, daily) },
-      timeScale: { tickMarkFormatter: (time, type) => formatTickMark(zone, time, type) },
+      localization: { timeFormatter: (time) => formatCrosshairTime(zone, time, daily, withSeconds) },
+      timeScale: {
+        tickMarkFormatter: (time, type) => formatTickMark(zone, time, type),
+        secondsVisible: withSeconds,
+      },
     });
     updateClock(s);
   }

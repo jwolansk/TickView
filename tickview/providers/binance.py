@@ -10,7 +10,6 @@ import websockets
 
 from tickview.i18n import tr
 from tickview.providers.base import (
-    TIMEFRAME_MS,
     Candle,
     DataProvider,
     FailureLatch,
@@ -45,20 +44,39 @@ class BinanceProvider(DataProvider):
     is_live = True
 
     def __init__(self) -> None:
-        # Mapování kanonických timeframeů na intervaly Binance; 2m a 10m Binance
-        # nemá – skládají se z 1m / 5m svíček (hodnota None, viz self.aggregated)
+        # Mapování kanonických timeframeů na intervaly Binance; timeframy, které
+        # Binance nemá (hodnota None), se skládají z kratších svíček (self.aggregated)
         self.timeframes = {
+            "1s": "1s",
+            "5s": None,
+            "10s": None,
+            "15s": None,
+            "30s": None,
+            "45s": None,
             "1m": "1m",
             "2m": None,
+            "3m": "3m",
             "5m": "5m",
             "10m": None,
             "15m": "15m",
+            "30m": "30m",
+            "45m": None,
             "1h": "1h",
+            "2h": "2h",
+            "3h": None,
             "4h": "4h",
             "1D": "1d",
             "1W": "1w",
+            "1M": "1M",
+            "3M": None,
+            "6M": None,
+            "12M": None,
         }
-        self.aggregated = {"2m": "1m", "10m": "5m"}
+        self.aggregated = {
+            "5s": "1s", "10s": "1s", "15s": "1s", "30s": "1s", "45s": "1s",
+            "2m": "1m", "10m": "5m", "45m": "15m", "3h": "1h",
+            "3M": "1M", "6M": "1M", "12M": "1M",
+        }
         self._client: Optional[httpx.AsyncClient] = None
         self._limiter = RateLimiter(min_interval=0.15)
         self._symbols: list[SymbolInfo] = []
@@ -173,7 +191,6 @@ class BinanceProvider(DataProvider):
         if timeframe in self.aggregated:
             return await self._aggregated_history(symbol, timeframe, start_ms, end_ms)
         interval = self.timeframes[timeframe]
-        step_ms = TIMEFRAME_MS[timeframe]
         candles: list[Candle] = []
         cursor = start_ms
         pages = 0
@@ -209,7 +226,8 @@ class BinanceProvider(DataProvider):
             # API vrátilo méně než limit → v intervalu už další data nejsou
             if len(data) < KLINES_PAGE_LIMIT:
                 break
-            cursor = int(data[-1][0]) + step_ms
+            # Další stránka od následující milisekundy (měsíce nemají pevnou délku)
+            cursor = int(data[-1][0]) + 1
         return candles
 
     async def tickers(self, symbols: list[str]) -> dict[str, dict]:
@@ -231,7 +249,7 @@ class BinanceProvider(DataProvider):
         }
 
     def stream(self, symbol: str, timeframe: str) -> AsyncIterator[StreamItem]:
-        """Živé svíčky přes websocket; složené timeframy (2m, 10m) se skládají
+        """Živé svíčky přes websocket; složené timeframy (2m, 10m, 3M…) se skládají
         z websocketu základního timeframu."""
         if timeframe in self.aggregated:
             return self._aggregated_stream(symbol, timeframe)

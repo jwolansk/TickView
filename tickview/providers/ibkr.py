@@ -221,18 +221,28 @@ def instrument_suggestions(query: str) -> list[str]:
     ]
 
 
-# Mapování kanonických timeframeů na barSizeSetting TWS API
+# Mapování kanonických timeframeů na barSizeSetting TWS API; None = TWS bar
+# nemá a timeframe se skládá z kratších (AGGREGATED). Sekundové bary TWS
+# nenabízíme – mají přísné limity délky dotazu a historie (pacing)
 BAR_SIZES = {
     "1m": "1 min",
     "2m": "2 mins",
+    "3m": "3 mins",
     "5m": "5 mins",
     "10m": "10 mins",
     "15m": "15 mins",
+    "30m": "30 mins",
+    "45m": None,
     "1h": "1 hour",
+    "2h": "2 hours",
+    "3h": "3 hours",
     "4h": "4 hours",
     "1D": "1 day",
     "1W": "1 week",
+    "1M": "1 month",
 }
+# Složené timeframy: kanonický timeframe -> základní timeframe (z BAR_SIZES)
+AGGREGATED = {"45m": "15m"}
 
 
 def connection_settings(config: dict) -> dict:
@@ -259,6 +269,7 @@ class IbkrProvider(DataProvider):
         settings = connection_settings(load_config())
         self._host, self._port, self._client_id = settings["host"], settings["port"], settings["client_id"]
         self.timeframes = dict(BAR_SIZES)
+        self.aggregated = dict(AGGREGATED)
         self._ib: Optional[IB] = None
         # Souběžné dotazy (hledání, ceny, historie) se připojují jen jednou
         self._connect_lock = asyncio.Lock()
@@ -668,6 +679,8 @@ class IbkrProvider(DataProvider):
     ) -> list[Candle]:
         """Stáhne historii svíček z TWS (akcie TRADES, forex MIDPOINT; včetně
         obchodování mimo hlavní hodiny)."""
+        if timeframe in self.aggregated:
+            return await self._aggregated_history(symbol, timeframe, start_ms, end_ms)
         ib = await self._ensure_connected()
         if spec := future_spec(symbol):
             # Kontinuální futures: každý úsek z kontraktu, který byl tehdy front
@@ -789,7 +802,10 @@ class IbkrProvider(DataProvider):
         return live
 
     def stream(self, symbol: str, timeframe: str) -> AsyncIterator[StreamItem]:
-        """Živý stream průběžně aktualizovaných barů z TWS (keepUpToDate)."""
+        """Živý stream průběžně aktualizovaných barů z TWS (keepUpToDate);
+        složené timeframy se skládají ze streamu základního timeframu."""
+        if timeframe in self.aggregated:
+            return self._aggregated_stream(symbol, timeframe)
         return self._stream_bars(symbol, timeframe)
 
     async def _stream_bars(self, symbol: str, timeframe: str) -> AsyncIterator[StreamItem]:

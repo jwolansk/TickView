@@ -661,15 +661,22 @@ DEFAULT_CHART_TYPE = "candles"
 # Výchozí oblíbené typy grafu (tlačítka v horní liště)
 DEFAULT_FAVORITE_CHART_TYPES = ["candles"]
 
-# Timeframy po sekcích nabídky (jako v TradingView): (nadpis, [(timeframe, popisek)])
+# Timeframy po sekcích nabídky (jako v TradingView): (nadpis, [(timeframe, popisek)]);
+# nabídka grafu ukazuje jen timeframy, které zdroj grafu podporuje
 TIMEFRAME_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
-    (N_("Minuty"), [("1m", N_("1 minuta")), ("2m", N_("2 minuty")), ("5m", N_("5 minut")), ("10m", N_("10 minut")),
-                    ("15m", N_("15 minut"))]),
-    (N_("Hodiny"), [("1h", N_("1 hodina")), ("4h", N_("4 hodiny"))]),
-    (N_("Dny"), [("1D", N_("1 den")), ("1W", N_("1 týden"))]),
+    (N_("Sekundy"), [("1s", N_("1 sekunda")), ("5s", N_("5 sekund")), ("10s", N_("10 sekund")),
+                     ("15s", N_("15 sekund")), ("30s", N_("30 sekund")), ("45s", N_("45 sekund"))]),
+    (N_("Minuty"), [("1m", N_("1 minuta")), ("2m", N_("2 minuty")), ("3m", N_("3 minuty")), ("5m", N_("5 minut")),
+                    ("10m", N_("10 minut")), ("15m", N_("15 minut")), ("30m", N_("30 minut")),
+                    ("45m", N_("45 minut"))]),
+    (N_("Hodiny"), [("1h", N_("1 hodina")), ("2h", N_("2 hodiny")), ("3h", N_("3 hodiny")), ("4h", N_("4 hodiny"))]),
+    (N_("Dny"), [("1D", N_("1 den")), ("1W", N_("1 týden")), ("1M", N_("1 měsíc")), ("3M", N_("3 měsíce")),
+                 ("6M", N_("6 měsíců")), ("12M", N_("12 měsíců"))]),
 ]
 # Všechny timeframy v pořadí nabídky
 TIMEFRAMES: list[str] = [timeframe for _, items in TIMEFRAME_SECTIONS for timeframe, _ in items]
+# Výchozí oblíbené timeframy (tlačítka v horní liště); ostatní jsou v nabídce
+DEFAULT_FAVORITE_TIMEFRAMES = ["1m", "2m", "5m", "10m", "15m", "1h", "4h", "1D", "1W"]
 
 
 def normalize_chart_type(value) -> str:

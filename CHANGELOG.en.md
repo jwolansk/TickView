@@ -2,6 +2,11 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.4.0
+
+- More timeframes like in TradingView: seconds (1s–45s, Binance), 3m, 30m, 45m,
+  2h, 3h and months 1M, 3M, 6M, 12M; the menu shows only those the chart's source supports.
+
 ## 0.3.0
 
 - Saved layouts like in TradingView: multiple named chart layouts (each with its own

@@ -52,17 +52,26 @@ class AlpacaProvider(DataProvider):
         self.timeframes = {
             "1m": "1Min",
             "2m": "2Min",
+            "3m": "3Min",
             "5m": "5Min",
             "10m": "10Min",
             "15m": "15Min",
+            "30m": "30Min",
+            "45m": "45Min",
             "1h": "1Hour",
+            "2h": "2Hour",
+            "3h": "3Hour",
             "4h": "4Hour",
             "1D": "1Day",
             "1W": "1Week",
+            "1M": "1Month",
+            "3M": "3Month",
+            "6M": "6Month",
+            "12M": "12Month",
         }
-        # Historie 2m je nativní (REST), živá 2m svíčka se ale skládá z minutových
+        # Historie 2m a 3m je nativní (REST), živá svíčka se ale skládá z minutových
         # barů websocketu, aby byla skutečně živá
-        self.aggregated = {"2m": "1m"}
+        self.aggregated = {"2m": "1m", "3m": "1m"}
         config = load_config().get("alpaca", {})
         self._key = config.get("api_key") or ""
         self._secret = config.get("secret") or ""

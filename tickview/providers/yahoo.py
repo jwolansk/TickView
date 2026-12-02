@@ -13,6 +13,8 @@ import pandas as pd
 import yfinance as yf
 
 from tickview.providers.base import (
+    DAY_MS,
+    MONTH_TIMEFRAMES,
     TIMEFRAME_MS,
     Candle,
     DataProvider,
@@ -80,7 +82,7 @@ SUFFIX_CURRENCIES = {
 
 # Jak hluboko do minulosti (dny od současnosti) Yahoo vrací intraday intervaly;
 # dotaz, který hranici přesahuje byť jen začátkem, Yahoo odmítne celý
-INTERVAL_HISTORY_DAYS = {"1m": 30, "2m": 60, "5m": 60, "15m": 60}
+INTERVAL_HISTORY_DAYS = {"1m": 30, "2m": 60, "5m": 60, "15m": 60, "30m": 60}
 
 # Jak často se smí obnovit cena watchlistu (throttle kvůli limitům Yahoo)
 TICKER_TTL_S = 60.0
@@ -98,21 +100,35 @@ class YahooProvider(DataProvider):
     data_delay_ms = 30 * 60_000
 
     def __init__(self) -> None:
-        # Yahoo nemá 4h ani 10m svíčky; 10m se skládá z 5m (viz self.aggregated).
+        # Yahoo nemá 3m, 10m, 45m, 2h, 3h, 4h, 6M ani 12M svíčky; dostupné se
+        # skládají z kratších (viz self.aggregated), 4h se nenabízí. Nativní 3mo
+        # svíčky nezačínají na kalendářních čtvrtletích, 3M se proto skládá z 1M.
         # Nativní 1h svíčky akcií z USA začínají v :30 (od otevření burzy 9:30 ET),
-        # proto se 1h skládá z 15m na celé hodiny jako u ostatních zdrojů –
-        # za cenu historie jen ~60 dní (limit 15m) místo 730 dní
+        # proto se hodinové timeframy skládají z 15m na celé hodiny jako u ostatních
+        # zdrojů – za cenu historie jen ~60 dní (limit 15m) místo 730 dní
         self.timeframes = {
             "1m": "1m",
             "2m": "2m",
+            "3m": None,
             "5m": "5m",
             "10m": None,
             "15m": "15m",
+            "30m": "30m",
+            "45m": None,
             "1h": None,
+            "2h": None,
+            "3h": None,
             "1D": "1d",
             "1W": "1wk",
+            "1M": "1mo",
+            "3M": None,
+            "6M": None,
+            "12M": None,
         }
-        self.aggregated = {"10m": "5m", "1h": "15m"}
+        self.aggregated = {
+            "3m": "1m", "10m": "5m", "45m": "15m", "1h": "15m", "2h": "15m", "3h": "15m",
+            "3M": "1M", "6M": "1M", "12M": "1M",
+        }
         # Názvy a burzy instrumentů pro nadpis grafu (symbol -> info)
         self._describe_cache: dict[str, dict] = {}
         # Cache cen pro watchlist (symbol -> (čas, data)) s TTL kvůli limitům
@@ -325,9 +341,15 @@ class YahooProvider(DataProvider):
         """Živá aktualizace dotazováním: v pravidelných intervalech posílá
         poslední svíčku, ale jen když je nová nebo se změnila.
         """
-        # Polling stahuje jen poslední den (intraday) resp. týden (denní)
-        period = "5d" if timeframe in ("1D", "1W") else "1d"
-        # Složený timeframe (10m, 1h) se slučuje ze základních svíček celého dne
+        # Polling stahuje jen poslední den (intraday), týden (denní) resp. dva roky
+        # (měsíční – rok 12M se skládá ze všech měsíců roku)
+        if timeframe in MONTH_TIMEFRAMES:
+            period = "2y"
+        elif TIMEFRAME_MS[timeframe] >= DAY_MS:
+            period = "5d"
+        else:
+            period = "1d"
+        # Složený timeframe (10m, 1h, 6M…) se slučuje ze základních svíček celého období
         # z téhož dotazu – rozpracovaná svíčka má správný open i objem bez
         # dalšího dotazu na historii (na rozdíl od obecného _aggregated_stream)
         base_timeframe = self.aggregated.get(timeframe, timeframe)
@@ -335,7 +357,7 @@ class YahooProvider(DataProvider):
         async def fetch_latest() -> list[Candle]:
             candles = await self._download(symbol, base_timeframe, None, None, period=period)
             if base_timeframe != timeframe:
-                candles = aggregate_candles(candles, TIMEFRAME_MS[timeframe])
+                candles = aggregate_candles(candles, timeframe)
             return candles
 
         return poll_latest_candles(fetch_latest, poll_seconds_for(timeframe))
