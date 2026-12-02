@@ -2,6 +2,11 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.2.2
+
+- IBKR: erroneous stock trades (e.g. VWCE at 3.00 instead of 168 EUR) are clipped
+  in the chart like the bad wicks of forex, metals and CFDs.
+
 ## 0.2.1
 
 - IBKR: foreign stocks and ETFs from search (e.g. VWCE on Xetra) now load – the

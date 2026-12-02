@@ -1241,10 +1241,10 @@ async def _history_candles(
             if start_ms <= open_time <= end_ms
         )
         result = [merged[open_time] for open_time in sorted(merged)]
-    # Chybné knoty z kotací (střed bid/ask) se zastřihují až při čtení – cache
+    # Chybné knoty (střed bid/ask, chybné obchody) se zastřihují až při čtení – cache
     # drží surová data; okolí z cache i za okraji úseku, aby filtr měl s čím
     # srovnávat i u krátkých úseků a na začátku týdne
-    if provider.has_quote_spikes(symbol) and result:
+    if provider.has_price_spikes(symbol) and result:
         before, after = await cache.neighbors(
             provider.id, symbol, timeframe, result[0].open_time, result[-1].open_time, SPIKE_NEIGHBORS
         )

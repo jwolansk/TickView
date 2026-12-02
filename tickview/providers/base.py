@@ -172,11 +172,13 @@ SPIKE_MIN_NEIGHBORS = 4
 def clip_spikes(candles: list["Candle"]) -> None:
     """Zastřihne chybné knoty na tělo svíčky (upravuje svíčky na místě).
 
-    Určeno pro data ze středu bid/ask (MIDPOINT): při otevření trhu po
-    víkendu nebo bez likvidity jedna strana kotace na okamžik ulétne
-    (např. ask stříbra 59,51 místo 48,6) a střed udělá knot, za kterým není
-    žádný obchod. Prahy jsou volené tak, aby skutečné zprávové pohyby
-    (např. výplatnice v USA, 10× nebo 0,5 %) zůstaly.
+    Určeno pro data ze středu bid/ask (MIDPOINT) a obchody akcií (TRADES).
+    U MIDPOINT při otevření trhu po víkendu nebo bez likvidity jedna strana
+    kotace na okamžik ulétne (např. ask stříbra 59,51 místo 48,6) a střed
+    udělá knot, za kterým není žádný obchod; u TRADES jde o chybný obchod
+    (např. VWCE za 3,00 místo 168 EUR v souhrnu burz SMART). Prahy jsou
+    volené tak, aby skutečné zprávové pohyby (např. výplatnice v USA,
+    10× nebo 0,5 %) zůstaly.
 
     Parametry:
         candles: svíčky jednoho timeframu vzestupně podle času.
@@ -545,9 +547,9 @@ class DataProvider(ABC):
         """
         return None
 
-    def has_quote_spikes(self, symbol: str) -> bool:
-        """Zda data instrumentu mohou mít chybné knoty z kotací (střed bid/ask);
-        True = fetch_history je zastřihne (clip_spikes)."""
+    def has_price_spikes(self, symbol: str) -> bool:
+        """Zda data instrumentu mohou mít chybné knoty (střed bid/ask, chybné
+        obchody); True = fetch_history (a stream zdroje) je zastřihne (clip_spikes)."""
         return False
 
     def lacks_volume(self, symbol: str) -> bool:

@@ -2,6 +2,11 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.2.2
+
+- IBKR: chybné obchody akcií (např. VWCE za 3,00 místo 168 EUR) se v grafu
+  zastřihují stejně jako chybné knoty forexu, kovů a CFD.
+
 ## 0.2.1
 
 - IBKR: zahraniční akcie a ETF z hledání (např. VWCE na Xetře) se načtou – symbol

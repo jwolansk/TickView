@@ -205,8 +205,8 @@ IB_INSTRUMENTS: dict[str, IbInstrument] = {
 
 
 def is_midpoint(symbol: str) -> bool:
-    """Forex, kovy a CFD: bez obchodů (data MIDPOINT, chybné knoty se filtrují)
-    a téměř nonstop (bez filtru hlavní seance)."""
+    """Forex, kovy a CFD: bez obchodů (data MIDPOINT) a téměř nonstop
+    (bez filtru hlavní seance)."""
     return bool(forex_parts(symbol)) or symbol in IB_INSTRUMENTS
 
 
@@ -548,9 +548,11 @@ class IbkrProvider(DataProvider):
             return listing.session
         return None if is_midpoint(symbol) or future_spec(symbol) else US_EQUITY_SESSION
 
-    def has_quote_spikes(self, symbol: str) -> bool:
-        """Data MIDPOINT (forex, kovy, CFD) mají při otevření trhu chybné knoty ze středu bid/ask."""
-        return is_midpoint(symbol)
+    def has_price_spikes(self, symbol: str) -> bool:
+        """Data MIDPOINT (forex, kovy, CFD) mají při otevření trhu chybné knoty ze
+        středu bid/ask, akcie v souhrnu burz SMART občas chybný obchod (VWCE za
+        3,00 místo 168 EUR); futures z jedné burzy je nemají."""
+        return not future_spec(symbol)
 
     def lacks_volume(self, symbol: str) -> bool:
         """Data MIDPOINT (forex, kovy, CFD) objem nemají – doplní ho cTrader."""
@@ -842,7 +844,7 @@ class IbkrProvider(DataProvider):
                     yield item
                 return
 
-            async for item in self._follow_bars(ib, bars, live, latch, roll_ms, self.has_quote_spikes(symbol)):
+            async for item in self._follow_bars(ib, bars, live, latch, roll_ms, self.has_price_spikes(symbol)):
                 yield item
             # Roll futures: hned nové přihlášení (už k následujícímu kontraktu)
             if roll_ms is not None and utc_now_ms() >= roll_ms:
@@ -867,7 +869,7 @@ class IbkrProvider(DataProvider):
             live: zda jde o živá (předplacená) data – pro štítek v UI.
             latch: stav výpadků streamu (výpadek se hlásí jen jednou).
             until_ms: kdy odběr skončit (UTC ms, roll futures); None = bez limitu.
-            clip: zastřihnout chybné knoty (data MIDPOINT) podle okolních svíček.
+            clip: zastřihnout chybné knoty (viz has_price_spikes) podle okolních svíček.
         """
         # Callbacky ib_async jen nastaví příznak změny, případně důvod konce
         # odběru; více aktualizací mezi průchody smyčky se tak sloučí

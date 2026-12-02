@@ -102,7 +102,7 @@ class FakeProvider:
     def __init__(self) -> None:
         self.calls: list[tuple[int, int]] = []
 
-    def has_quote_spikes(self, symbol: str) -> bool:
+    def has_price_spikes(self, symbol: str) -> bool:
         return False
 
     def lacks_volume(self, symbol: str) -> bool:
@@ -139,7 +139,7 @@ class FetchHistoryTest(unittest.IsolatedAsyncioTestCase):
         await self.cache.add_fetched_range("fake", "EUR.USD", "1h", 0, 9 * step)
         provider = FakeProvider()
         self.assertEqual((await fetch_history(provider, self.cache, "EUR.USD", "1h", 0, 9 * step))[-1].high, 1.2)
-        provider.has_quote_spikes = lambda symbol: True
+        provider.has_price_spikes = lambda symbol: True
         self.assertEqual((await fetch_history(provider, self.cache, "EUR.USD", "1h", 0, 9 * step))[-1].high, 1.1)
         self.assertEqual(provider.calls, [])
         # Úsek začínající až svíčkou se špičkou: okolí se doplní z cache
@@ -527,6 +527,10 @@ class ForexTest(unittest.TestCase):
         self.assertEqual(provider.exchange_timezone("VWCE@IBIS2.EUR"), "Europe/Berlin")
         self.assertEqual(provider.regular_session("VWCE@IBIS2.EUR"), ("Europe/Berlin", "09:00", "17:30"))
         self.assertEqual(provider.symbol_kind("VWCE@IBIS2.EUR"), "stock")
+        # Chybné obchody akcií (souhrn burz SMART) se zastřihují, futures ne
+        self.assertTrue(provider.has_price_spikes("VWCE@IBIS2.EUR"))
+        self.assertTrue(provider.has_price_spikes("AAPL"))
+        self.assertFalse(provider.has_price_spikes("ES1!"))
         # Neznámá burza: bez filtru hlavní seance, čas v UTC
         self.assertIsNone(provider.regular_session("X@FOO.EUR"))
         self.assertEqual(provider.exchange_timezone("X@FOO.EUR"), "UTC")
@@ -618,6 +622,11 @@ class ProvidersBaseTest(unittest.IsolatedAsyncioTestCase):
         dip[4] = Candle(4, 1.1000, 1.1001, 1.0500, 1.0999, 0)
         clip_spikes(dip)
         self.assertEqual(dip[4].low, 1.0999)
+        # Chybný obchod akcie (VWCE za 3,00 místo ~168 EUR) se zastřihne na tělo
+        trades = [Candle(i, 168.0, 168.5, 167.5, 168.2, 1000) for i in range(9)]
+        trades[4] = Candle(4, 167.46, 168.58, 3.0, 168.06, 1000)
+        clip_spikes(trades)
+        self.assertEqual(trades[4].low, 167.46)
 
     def test_clean_float32_price(self) -> None:
         # Šum převodu z float32 (Yahoo) zmizí, přesné float64 ceny se nemění

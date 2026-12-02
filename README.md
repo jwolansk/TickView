@@ -86,8 +86,8 @@ Přehled zdrojů: Settings → Přehled zdrojů dat; hledání nabízí jen při
 - **Interactive Brokers** – výchozí `127.0.0.1:7497`, clientId 30 (obsazený →
   zkusí další). Forex `EUR.USD`, kovy a CFD (`XAUUSD`, `IBDE40`…), zahraniční akcie
   s burzou a měnou (`VWCE@IBIS2.EUR`), futures `ES1!` nebo `KOŘEN1!@BURZA` (bez
-  cenové úpravy, roll před expirací). Knoty kotací MIDPOINT se zastřihují. Potřebná
-  předplatná dat ukáže Settings → Interactive Brokers → „Jak na předplatné dat“.
+  cenové úpravy, roll před expirací). Chybné knoty (MIDPOINT, obchody akcií) se
+  zastřihují. Předplatná dat: Settings → Interactive Brokers → „Jak na předplatné dat“.
 - **cTrader** – účet u brokera není potřeba, stačí registrace na
   https://openapi.ctrader.com. Tam založit aplikaci, Client ID, Secret, Access
   a Refresh token vložit do Settings → cTrader; token se obnovuje sám. Dodává
