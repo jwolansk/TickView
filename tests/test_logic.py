@@ -82,7 +82,7 @@ from tickview.providers.ibkr_futures import (
     leg_segments,
     roll_time_ms,
 )
-from tickview.providers.yahoo import YahooProvider, interval_start
+from tickview.providers.yahoo import YahooProvider
 from tickview.ui.channel_fields import channel_price_offset
 
 
@@ -460,6 +460,19 @@ class AggregationTest(unittest.TestCase):
         # Pevné timeframy se zarovnávají na délku od epochy (45m = 32 svíček denně)
         self.assertEqual(period_start(utc_ms(2026, 1, 1, 0, 50), "45m"), utc_ms(2026, 1, 1, 0, 45))
 
+    def test_aggregate_days_to_weeks_and_months(self) -> None:
+        # Denní svíčky Yahoo (00:00 UTC): týdny od pondělí, poslední den měsíce zůstane v měsíci
+        days = [Candle(utc_ms(2026, 1, day), 10 + day, 11 + day, 9 + day, 10.5 + day, 1) for day in range(26, 32)]
+        days.append(Candle(utc_ms(2026, 2, 2), 50, 51, 49, 50.5, 1))
+        weeks = aggregate_candles(days, "1W")
+        # 26. 1. 2026 je pondělí; 2. 2. začíná další týden
+        self.assertEqual([c.open_time for c in weeks], [utc_ms(2026, 1, 26), utc_ms(2026, 2, 2)])
+        self.assertEqual((weeks[0].open, weeks[0].close, weeks[0].volume), (36, 41.5, 6))
+        months = aggregate_candles(days, "1M")
+        self.assertEqual([c.open_time for c in months], [utc_ms(2026, 1, 1), utc_ms(2026, 2, 1)])
+        self.assertEqual(months[0].close, 41.5)
+        self.assertEqual(period_start(utc_ms(2026, 1, 29, 15), "1W"), utc_ms(2026, 1, 26))
+
 
 class SessionsTest(unittest.TestCase):
     """Filtr hlavní obchodní seance (RTH) a časová pásma."""
@@ -757,18 +770,6 @@ class ProviderAvailableTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await provider.available())
         # Zdroje bez trvalého spojení jsou dostupné vždy
         self.assertTrue(await YahooProvider().available())
-
-
-class YahooIntervalStartTest(unittest.TestCase):
-    """Zarovnání začátku týdenních a měsíčních dotazů Yahoo."""
-
-    def test_interval_start(self) -> None:
-        # Čtvrtek 1. 1. 2015 → pondělí 29. 12. 2014; pondělí zůstane
-        self.assertEqual(interval_start(utc_ms(2015, 1, 1, 15), "1wk"), utc_ms(2014, 12, 29))
-        self.assertEqual(interval_start(utc_ms(2015, 1, 5), "1wk"), utc_ms(2015, 1, 5))
-        # Měsíc od 1. dne, ostatní intervaly beze změny
-        self.assertEqual(interval_start(utc_ms(2015, 1, 17, 8), "1mo"), utc_ms(2015, 1, 1))
-        self.assertEqual(interval_start(utc_ms(2015, 1, 17, 8), "1d"), utc_ms(2015, 1, 17, 8))
 
 
 class YahooHistoryTest(unittest.IsolatedAsyncioTestCase):

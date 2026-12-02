@@ -51,9 +51,14 @@ TIMEFRAME_MS = {
 CANONICAL_TIMEFRAMES = tuple(TIMEFRAME_MS)
 
 # Měsíční bary zdrojů začínají až o několik hodin dřív (půlnoc v pásmu burzy
-# nebo brokera východně od UTC) nebo o pár dní později (první obchodní den);
-# při zařazení do kalendářního měsíce se proto čas posune o tuto rezervu
-MONTH_BAR_TOLERANCE_MS = 3 * DAY_MS
+# nebo brokera východně od UTC, nejvýš +14 h) nebo o pár dní později (první
+# obchodní den); při zařazení do kalendářního měsíce se proto čas posune o tuto
+# rezervu – kratší než den, aby denní svíčky (Yahoo v 00:00 UTC) zůstaly ve svém dni
+MONTH_BAR_TOLERANCE_MS = 20 * 3_600_000
+
+# Týdny začínají v pondělí (jako u burz a Binance); 1. 1. 1970 (epocha) byl
+# čtvrtek, pondělí je tedy o 4 dny posunuté od epochy
+WEEK_ORIGIN_MS = 4 * DAY_MS
 
 # Hlavní obchodní seance amerických akcií (RTH): pásmo, otevření, zavření
 US_EQUITY_SESSION = ("America/New_York", "09:30", "16:00")
@@ -159,15 +164,22 @@ def fresh_tail(shown: list["Candle"], fresh: list["Candle"]) -> Optional[list["C
     ]
 
 
+def fixed_period_start(time_ms: int, step_ms: int) -> int:
+    """Začátek období pevné délky step_ms s časem time_ms; týden začíná v pondělí."""
+    origin = WEEK_ORIGIN_MS if step_ms == TIMEFRAME_MS["1W"] else 0
+    return time_ms - (time_ms - origin) % step_ms
+
+
 def period_start(time_ms: int, timeframe: str) -> int:
     """Začátek období timeframu, do kterého patří čas time_ms (UTC ms).
 
-    Pevné timeframy se zarovnávají na svou délku od epochy (UTC). Měsíční
+    Pevné timeframy se zarovnávají na svou délku od epochy (UTC), týden na
+    pondělí (fixed_period_start). Měsíční
     timeframy na kalendářní měsíce UTC (3M = čtvrtletí, 6M = pololetí,
     12M = rok); čas se nejdřív posune o MONTH_BAR_TOLERANCE_MS, aby měsíční
     bar zdroje otevřený pár hodin před půlnocí UTC 1. dne (pásmo burzy)
-    patřil do správného měsíce. Funkce je proto určená pro zařazení
-    měsíčních barů, ne libovolných kratších svíček.
+    patřil do správného měsíce. Denní svíčky v 00:00 UTC rezerva neposune,
+    kratší svíčky z posledních hodin měsíce ano.
 
     Parametry:
         time_ms: čas v ms UTC (typicky otevření svíčky).
@@ -175,8 +187,7 @@ def period_start(time_ms: int, timeframe: str) -> int:
     """
     months = MONTH_TIMEFRAMES.get(timeframe)
     if months is None:
-        step_ms = TIMEFRAME_MS[timeframe]
-        return time_ms - time_ms % step_ms
+        return fixed_period_start(time_ms, TIMEFRAME_MS[timeframe])
     # Pořadové číslo měsíce od roku 0 zaokrouhlené dolů na násobek délky období
     shifted = datetime.fromtimestamp((time_ms + MONTH_BAR_TOLERANCE_MS) / 1000, tz=timezone.utc)
     month_index = shifted.year * 12 + shifted.month - 1
@@ -202,7 +213,7 @@ def aggregate_candles(candles: list["Candle"], timeframe: str) -> list["Candle"]
         if step_ms is None:
             bucket = period_start(candle.open_time, timeframe)
         else:
-            bucket = candle.open_time - candle.open_time % step_ms
+            bucket = fixed_period_start(candle.open_time, step_ms)
         if merged and merged[-1].open_time == bucket:
             last = merged[-1]
             last.high = max(last.high, candle.high)

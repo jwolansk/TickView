@@ -2,6 +2,12 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.5.2
+
+- Yahoo: týdenní a měsíční svíčky se skládají z denních – zmizí falešné svislé
+  čáry (např. VWRL.L 2013–2017 v týdnech se svátkem, kde Yahoo posílalo cenu
+  v jiné měně). Stará data 1W–12M z Yahoo se jednou stáhnou znovu.
+
 ## 0.5.1
 
 - Uložená rozložení mají kresby samostatně: kanál na US500 v jednom rozložení se

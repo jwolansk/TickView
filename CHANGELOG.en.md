@@ -2,6 +2,12 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.5.2
+
+- Yahoo: weekly and monthly candles are built from daily ones, so the fake vertical
+  lines disappear (e.g. VWRL.L 2013–2017 in holiday weeks, where Yahoo sent a price
+  in another currency). Old Yahoo 1W–12M data is downloaded again once.
+
 ## 0.5.1
 
 - Saved layouts keep their own drawings: a channel on US500 in one layout no longer

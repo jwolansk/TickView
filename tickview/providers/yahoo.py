@@ -86,31 +86,6 @@ SUFFIX_CURRENCIES = {
 # dotaz, který hranici přesahuje byť jen začátkem, Yahoo odmítne celý
 INTERVAL_HISTORY_DAYS = {"1m": 30, "2m": 60, "5m": 60, "15m": 60, "30m": 60}
 
-# 1. 1. 1970 (epocha) byl čtvrtek – pondělí týdne je o 4 dny posunuté od epochy
-EPOCH_TO_MONDAY_MS = 4 * DAY_MS
-
-
-def interval_start(start_ms: int, interval: str) -> int:
-    """Začátek dotazu na týdenní / měsíční svíčky zarovnaný na začátek týdne / měsíce (UTC).
-
-    Yahoo skládá týdenní svíčky od dne začátku dotazu: dotaz od čtvrtka vrátí
-    „čtvrteční“ týdny s chybnými maximy (např. VWRL.L 2015 H 71,4 při ceně
-    48) a každý úsek historie by měl jinak posunuté týdny. Měsíční dotaz
-    uprostřed měsíce zase vynechá měsíc, ve kterém začíná. Ostatní intervaly
-    se nemění.
-
-    Parametry:
-        start_ms: požadovaný začátek (UTC ms).
-        interval: interval Yahoo ("1wk", "1mo", …).
-    """
-    if interval == "1wk":
-        return start_ms - (start_ms - EPOCH_TO_MONDAY_MS) % TIMEFRAME_MS["1W"]
-    if interval == "1mo":
-        start = datetime.fromtimestamp(start_ms / 1000, tz=timezone.utc)
-        return int(datetime(start.year, start.month, 1, tzinfo=timezone.utc).timestamp() * 1000)
-    return start_ms
-
-
 # Jak často se smí obnovit cena watchlistu (throttle kvůli limitům Yahoo)
 TICKER_TTL_S = 60.0
 
@@ -128,8 +103,10 @@ class YahooProvider(DataProvider):
 
     def __init__(self) -> None:
         # Yahoo nemá 3m, 10m, 45m, 2h, 3h, 4h, 6M ani 12M svíčky; dostupné se
-        # skládají z kratších (viz self.aggregated), 4h se nenabízí. Nativní 3mo
-        # svíčky nezačínají na kalendářních čtvrtletích, 3M se proto skládá z 1M.
+        # skládají z kratších (viz self.aggregated), 4h se nenabízí. Týdny
+        # a měsíce se skládají z 1D: nativní 1wk / 1mo začínají ode dne dotazu
+        # a u londýnských ETF obsahují v týdnech se svátkem skrytý řádek v jiné
+        # měně (VWRL.L open 61,6 místo 40,6), denní svíčky jsou čisté.
         # Nativní 1h svíčky akcií z USA začínají v :30 (od otevření burzy 9:30 ET),
         # proto se hodinové timeframy skládají z 15m na celé hodiny jako u ostatních
         # zdrojů – za cenu historie jen ~60 dní (limit 15m) místo 730 dní
@@ -146,15 +123,15 @@ class YahooProvider(DataProvider):
             "2h": None,
             "3h": None,
             "1D": "1d",
-            "1W": "1wk",
-            "1M": "1mo",
+            "1W": None,
+            "1M": None,
             "3M": None,
             "6M": None,
             "12M": None,
         }
         self.aggregated = {
             "3m": "1m", "10m": "5m", "45m": "15m", "1h": "15m", "2h": "15m", "3h": "15m",
-            "3M": "1M", "6M": "1M", "12M": "1M",
+            "1W": "1D", "1M": "1D", "3M": "1D", "6M": "1D", "12M": "1D",
         }
         # Názvy a burzy instrumentů pro nadpis grafu (symbol -> info)
         self._describe_cache: dict[str, dict] = {}
@@ -350,7 +327,6 @@ class YahooProvider(DataProvider):
                 if end_ms is not None and end_ms < earliest_ms:
                     return []
                 start_ms = max(start_ms, earliest_ms)
-            start_ms = interval_start(start_ms, interval)
             kwargs["start"] = datetime.fromtimestamp(start_ms / 1000, tz=timezone.utc)
         if end_ms is not None:
             kwargs["end"] = datetime.fromtimestamp(end_ms / 1000, tz=timezone.utc)
@@ -374,10 +350,13 @@ class YahooProvider(DataProvider):
         """Živá aktualizace dotazováním: v pravidelných intervalech posílá
         poslední svíčku, ale jen když je nová nebo se změnila.
         """
-        # Polling stahuje jen poslední den (intraday), týden (denní) resp. dva roky
-        # (měsíční – rok 12M se skládá ze všech měsíců roku)
+        # Polling stahuje jen poslední den (intraday), týden (denní), měsíc (týdenní
+        # z denních svíček celého týdne) resp. dva roky (měsíční – rok 12M se
+        # skládá ze všech dnů roku)
         if timeframe in MONTH_TIMEFRAMES:
             period = "2y"
+        elif timeframe == "1W":
+            period = "1mo"
         elif TIMEFRAME_MS[timeframe] >= DAY_MS:
             period = "5d"
         else:
