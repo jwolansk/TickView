@@ -2,6 +2,11 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.5.3
+
+- Drawing starts on mouse button press: a drawing can be stretched by dragging
+  and releasing (as in TradingView), click – click still works.
+
 ## 0.5.2
 
 - Yahoo: weekly and monthly candles are built from daily ones, so the fake vertical

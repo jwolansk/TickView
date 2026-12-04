@@ -1,3 +1,3 @@
 """TickView – burzovní a krypto grafy ve stylu TradingView."""
 
-__version__ = "0.5.2"
+__version__ = "0.5.3"

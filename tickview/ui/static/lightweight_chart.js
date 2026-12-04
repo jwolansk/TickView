@@ -1004,19 +1004,12 @@ window.TickViewChart = (function () {
     overlayResize.observe(mainHost);
     s.observers.push(overlayResize);
 
-    // Kreslení (aktivní nástroj): kliky na překryvném canvasu vytvářejí body
+    // Kreslení (aktivní nástroj): kliky na překryvném canvasu vytvářejí body;
+    // vícebodové nástroje a měřič reagují už na stisk tlačítka (handlePressPoint)
     overlay.addEventListener('click', (event) => {
-      if (!s.overlay.mode || s.overlay.mode === 'cursor') return;
-      const pane = getPaneGeometry(s);
-      const clickX = event.clientX - pane.hostLeft;
-      const clickY = event.clientY - pane.hostTop;
-      // Kliky mimo cenovou plochu (pravá osa, spodní časová osa) ignorujeme
-      if (clickX < pane.offsetX || clickX > pane.offsetX + pane.width) return;
-      if (clickY < pane.offsetY || clickY > pane.offsetY + pane.height) return;
-      const snapped = snapPoint(s, clickX - pane.offsetX, clickY - pane.offsetY, effectiveMagnet(s, event));
-      // Klik mimo rozsah dat (čas nebo cenu nelze určit) ignorujeme
-      if (!snapped) return;
-      const point = cleanPoint(snapped);
+      if (!s.overlay.mode || s.overlay.mode === 'cursor' || isPressMode(s)) return;
+      const point = overlayPoint(s, event);
+      if (!point) return;
       if (s.overlay.mode === 'text' || s.overlay.mode === 'sticker') {
         // Text a sticker: anchor pošleme Pythonu, dialog se zeptá na text / emoji
         s.finishedQueue.push({
@@ -1029,10 +1022,6 @@ window.TickViewChart = (function () {
         returnToCursor(s);
         return;
       }
-      if (s.overlay.mode === 'measure') {
-        handleMeasureClick(s, point);
-        return;
-      }
       if (s.overlay.mode === REPLAY_PICK_MODE) {
         // Výběr startu replaye: čas svíčky pod kurzorem pošleme Pythonu
         s.finishedQueue.push({ type: 'replay_pick', time: point.time });
@@ -1040,6 +1029,33 @@ window.TickViewChart = (function () {
         return;
       }
       handleDrawingClick(s, point);
+    });
+    // Začátek tažení nové kresby (clientX/Y stisku) – puštěním vznikne druhý bod
+    let press = null;
+    // Stisk levého tlačítka (jako v TradingView): první bod kresby vznikne hned,
+    // takže tažením se kresba rovnou natahuje
+    overlay.addEventListener('mousedown', (event) => {
+      // Tažení puštěné mimo graf nesmí ovlivnit tento stisk
+      press = null;
+      if (event.button !== 0 || !isPressMode(s)) return;
+      // Zabráníme výběru textu na stránce během tažení
+      event.preventDefault();
+      const point = overlayPoint(s, event);
+      if (!point) return;
+      const wasStarted = hasStartedPoint(s);
+      handlePressPoint(s, point);
+      // Zapamatujeme začátek tažení jen u stisku, který kresbu začal
+      if (!wasStarted && hasStartedPoint(s)) press = { x: event.clientX, y: event.clientY };
+    });
+    // Puštění po tažení přidá druhý bod; bez tažení kresba čeká na další klik
+    overlay.addEventListener('mouseup', (event) => {
+      const start = press;
+      press = null;
+      if (event.button !== 0 || !start || !hasStartedPoint(s)) return;
+      // Drobný pohyb ruky při kliku za tažení nepovažujeme
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_THRESHOLD_PX) return;
+      const point = overlayPoint(s, event);
+      if (point) handlePressPoint(s, point);
     });
     overlay.addEventListener('mousemove', (event) => {
       if (!s.overlay.mode) return;
@@ -2969,8 +2985,9 @@ window.TickViewChart = (function () {
     });
   }
 
-  // Posun myši (px), od kterého je stisk na titulku panelu tažením, ne klikem
-  const PANE_DRAG_THRESHOLD = 5;
+  // Posun myši (px), od kterého je stisk tažením, ne klikem (titulek panelu,
+  // natažení nové kresby)
+  const DRAG_THRESHOLD_PX = 5;
 
   // Přeřazení panelu indikátoru tažením za titulek: po posunu o pár px se
   // panel zprůhlední a čára ukáže nové místo; po puštění pošle Pythonu
@@ -2991,7 +3008,7 @@ window.TickViewChart = (function () {
       const move = (moveEvent) => {
         // Tažení začne až po prahu (jinak by se z kliku stalo přeřazení)
         if (!wraps) {
-          if (Math.abs(moveEvent.clientY - startY) < PANE_DRAG_THRESHOLD) return;
+          if (Math.abs(moveEvent.clientY - startY) < DRAG_THRESHOLD_PX) return;
           wraps = paneWraps(s);
           middles = wraps.map((node) => {
             const rect = node.getBoundingClientRect();
@@ -3875,7 +3892,7 @@ window.TickViewChart = (function () {
   }
 
   // Počet kliků potřebných pro každý nástroj (1 = jednoklikové, 3 = kanál/pitchfork,
-  // ostatní 2); text, sticker a měřič mají vlastní obsluhu kliku
+  // ostatní 2); text, sticker a měřič mají vlastní obsluhu
   const DRAWING_CLICKS = {
     hline: 1,
     vline: 1,
@@ -3887,6 +3904,39 @@ window.TickViewChart = (function () {
     pitchfork: 3,
     brush: 0,
   };
+
+  // Režimy, kde body vznikají už stiskem tlačítka: vícebodové kresby, štětec
+  // a měřič (jednoklikové nástroje, text, sticker a výběr replaye zůstávají na kliku)
+  function isPressMode(s) {
+    const mode = s.overlay.mode;
+    return !!mode && !CLICK_ONLY_MODES.has(mode) && DRAWING_CLICKS[mode] !== 1;
+  }
+
+  // Je rozepsaný právě první bod kresby / měřiče (čeká se na druhý)?
+  // Štětci body přibývají už při tažení, stačí mu rozepsaná kresba
+  function hasStartedPoint(s) {
+    if (s.overlay.mode === 'brush') return !!s.overlay.pending;
+    const points = s.overlay.mode === 'measure' ? s.measure && s.measure.points : s.overlay.pending && s.overlay.pending.points;
+    return !!points && points.length === 1;
+  }
+
+  // Bod ze stisku / puštění tlačítka předá měřiči nebo kreslení
+  function handlePressPoint(s, point) {
+    if (s.overlay.mode === 'measure') handleMeasureClick(s, point);
+    else handleDrawingClick(s, point);
+  }
+
+  // Bod kresby z události myši na překryvném canvasu (přichycený magnetem);
+  // null mimo cenovou plochu (osy) nebo mimo rozsah dat
+  function overlayPoint(s, event) {
+    const pane = getPaneGeometry(s);
+    const x = event.clientX - pane.hostLeft;
+    const y = event.clientY - pane.hostTop;
+    if (x < pane.offsetX || x > pane.offsetX + pane.width) return null;
+    if (y < pane.offsetY || y > pane.offsetY + pane.height) return null;
+    const snapped = snapPoint(s, x - pane.offsetX, y - pane.offsetY, effectiveMagnet(s, event));
+    return snapped ? cleanPoint(snapped) : null;
+  }
 
   // Zpracuje klik při aktivním kreslení; jednoklikové nástroje hline, vline,
   // hray a cross stačí jedním klikem; kanál a pitchfork potřebují tři kliky;
@@ -5952,6 +6002,9 @@ window.TickViewChart = (function () {
 
   // Režim overlaye pro výběr startu replaye (klik do grafu = čas startu)
   const REPLAY_PICK_MODE = 'replay_pick';
+  // Režimy obsluhované jen klikem (dialog textu / stickeru, výběr startu replaye);
+  // ostatní nástroje kreslí už stiskem tlačítka (isPressMode)
+  const CLICK_ONLY_MODES = new Set(['cursor', 'text', 'sticker', REPLAY_PICK_MODE]);
   // Barvy jako u měřiče (buy modrá, sell červená) a pozice (zisk / ztráta)
   const REPLAY_BUY = MEASURE_UP;
   const REPLAY_SELL = MEASURE_DOWN;

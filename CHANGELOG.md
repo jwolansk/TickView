@@ -2,6 +2,11 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.5.3
+
+- Kreslení začíná už stiskem tlačítka myši: kresbu lze natáhnout tažením
+  a puštěním (jako v TradingView), dál funguje i klik – klik.
+
 ## 0.5.2
 
 - Yahoo: týdenní a měsíční svíčky se skládají z denních – zmizí falešné svislé
