@@ -656,7 +656,8 @@ class ChartPane:
                 return
             self.candles = []
             await self.chart.set_candles([], TIMEFRAME_MS[timeframe], visible_bars=VISIBLE_BARS)
-            await self.chart.set_drawings([])
+            # Prázdný graf bez vlastníka kreseb (zahodí i historii kroků zpět)
+            await self.chart.set_drawings([], "")
             await self.push_indicators()
 
     async def fetch_session_history(
@@ -888,7 +889,9 @@ class ChartPane:
         if drawings is None:
             drawings = await self.cache.load_drawings(*self.drawing_owner, self.drawing_layout)
         visible = [drawing for drawing in drawings if drawing_visible(drawing["options"], self.timeframe)]
-        await self.chart.set_drawings(visible)
+        # Klíč vlastníka kreseb: při jeho změně graf zahodí historii kroků zpět
+        owner = "|".join((*self.drawing_owner, self.drawing_layout))
+        await self.chart.set_drawings(visible, owner)
 
     def push_alert_lines(self, alerts: list[dict]) -> None:
         """Čárkované čáry aktivních cenových alertů symbolu grafu (všechny timeframy)."""

@@ -265,6 +265,14 @@ class VisibilityTest(unittest.TestCase):
         style = normalize_drawing_style({"options": {"visibility": {"hours": {"enabled": False}}}}, "trend")
         self.assertFalse(style["options"]["visibility"]["hours"]["enabled"])
 
+    def test_sticker_size(self) -> None:
+        # Velikost emoji stickeru: výchozí, omezení rozsahu a jen u stickeru
+        self.assertEqual(normalize_drawing_style({}, "sticker")["options"]["size"], 48)
+        self.assertEqual(normalize_drawing_style({"options": {"size": "100"}}, "sticker")["options"]["size"], 100)
+        self.assertEqual(normalize_drawing_style({"options": {"size": 5}}, "sticker")["options"]["size"], 16)
+        self.assertEqual(normalize_drawing_style({"options": {"size": "x"}}, "sticker")["options"]["size"], 48)
+        self.assertNotIn("size", normalize_drawing_style({"options": {"size": 100}}, "trend")["options"])
+
 
 class TextStyleTest(unittest.TestCase):
     """Vzhled textové kresby (dialog Text jako v TradingView)."""

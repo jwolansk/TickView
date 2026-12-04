@@ -50,6 +50,20 @@ DRAWING_LINE_WIDTHS = {1: "1 px", 1.5: N_("1,5 px (výchozí)"), 2: "2 px", 3: "
 DRAWING_LINE_STYLES = {"solid": N_("Plná"), "dashed": N_("Přerušovaná"), "dotted": N_("Tečkovaná")}
 
 
+# Velikost emoji stickeru v px: výchozí a rozsah (mění se tažením rohů rámečku)
+STICKER_SIZE = 48
+STICKER_MIN_SIZE = 16
+STICKER_MAX_SIZE = 320
+
+
+def clamp_sticker_size(value) -> int:
+    """Velikost emoji stickeru v rozsahu STICKER_MIN_SIZE–STICKER_MAX_SIZE px (neplatná = výchozí)."""
+    try:
+        return max(STICKER_MIN_SIZE, min(STICKER_MAX_SIZE, int(value or STICKER_SIZE)))
+    except (TypeError, ValueError):
+        return STICKER_SIZE
+
+
 def clamp_font_size(value) -> int:
     """Velikost písma textové kresby v rozsahu 8–72 px (neplatná hodnota = výchozí)."""
     try:
@@ -665,6 +679,9 @@ def normalize_drawing_style(values, kind: str | None = None) -> dict:
         style["options"].update(normalize_text_options(options))
     if kind in LABEL_KINDS:
         style["options"].update(normalize_label_options(options, style["color"]))
+    # Sticker: velikost emoji (rohy rámečku v grafu)
+    if kind == "sticker":
+        style["options"]["size"] = clamp_sticker_size(options.get("size"))
     # Obdélník: prodloužení doleva / doprava až k okraji grafu (Extend left / right)
     if kind == "rect":
         style["options"]["extendLeft"] = bool(options.get("extendLeft"))

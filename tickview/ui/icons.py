@@ -35,9 +35,10 @@ _ICON_PATHS: dict[str, str] = {
     "hray": '<circle cx="7" cy="14" r="1.8"/><path d="M8.8 14H24"/>',
     "vline": '<circle cx="14" cy="14" r="1.8"/><path d="M14 4v8.2M14 15.8V24"/>',
     "cross": '<circle cx="14" cy="14" r="1.8"/><path d="M14 4v8.2M14 15.8V24M4 14h8.2M15.8 14H24"/>',
-    # Kanál: dvě rovnoběžky s kotevními body
-    "channel": '<circle cx="5.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="5.5" r="1.8"/><circle cx="22.5" cy="11.5" r="1.8"/>'
-               '<path d="M6.8 15.2l8.4-8.4M11 23l10.2-10.2"/>',
+    # Kanál jako v TradingView: dvě rovnoběžky, každá s kotevním bodem
+    # (horní na dolním konci, spodní uprostřed)
+    "channel": '<circle cx="8" cy="13" r="1.8"/><circle cx="16" cy="17" r="1.8"/>'
+               '<path d="M9.4 11.9 20 4M10 21.5l4.6-3.4M17.4 15.9 22 12.5"/>',
     # Pitchfork: rukojeť a tři hroty
     "pitchfork": '<circle cx="14" cy="23" r="1.8"/><path d="M14 21.2V6M7 6v5a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4V6"/>',
     # Fibonacci: úrovně retracementu s kotevními body nahoře a dole
@@ -48,14 +49,28 @@ _ICON_PATHS: dict[str, str] = {
               '<path d="M6.3 20.7 10 17l4 4.5 7.3-1.3"/>',
     # Tvary
     "rect": '<path d="M7.8 8H22v12H7.8M6 9.8V20"/><circle cx="6" cy="8" r="1.8"/><circle cx="22" cy="20" r="1.8"/>',
-    # Štětec jako v TradingView: hlava štětce vlevo dole, násada šikmo
-    # vzhůru a krátký tah štětcem vpravo nahoře
-    "brush": '<path d="M5 22.5c2.8.2 5-.6 6.3-2.4 1-1.4.7-3.2-.6-4-1.4-.9-3.2-.4-4 1-.8 1.4-.3 3.6-1.7 5.4z"/>'
-             '<path d="M11 14.8l2.2 2.2M12.1 15.9 19.5 8.5"/><path d="M18.5 5.5c1.3 1.6 3 1.6 4.8-.2"/>',
+    # Štětec jako v TradingView: kapkovitá hlava štětce vlevo dole, krátká
+    # násada šikmo vzhůru a na jejím konci tah štětcem ve tvaru fajfky
+    "brush": '<path d="M5 23c0-4.5 2-8.5 6-9.5l3.5 3.5c-1 4-5 6-9.5 6z"/><path d="M12.8 15.2 20 8"/>'
+             '<path d="M18 6l2 2 4-4"/>',
     # Text a sticker
     "text": '<path d="M8 7h12M14 7v15M11 22h6"/>',
     "sticker": '<circle cx="14" cy="14" r="9"/><path d="M10.5 16.5c2 2.6 5 2.6 7 0"/>'
                '<circle cx="11" cy="11.5" r=".6" fill="currentColor"/><circle cx="17" cy="11.5" r=".6" fill="currentColor"/>',
+    # Kategorie výběru emoji: naposledy použité (hodiny), smajlíci a lidé mají
+    # ikonu stickeru, zvířata a příroda (list), jídlo (jablko), aktivity (míč), cestování
+    # (auto), předměty (žárovka), symboly (srdce), vlajky
+    "emoji_recent": '<circle cx="14" cy="14" r="9"/><path d="M14 9v5l3.5 2"/>',
+    "emoji_nature": '<path d="M6 22C6 12 12 6 22 6c0 10-6 16-16 16z"/><path d="M6 22l9-9"/>',
+    "emoji_food": '<path d="M14 9.5c-2-1.5-7-1.5-7 4.5 0 5 3.5 9 5.5 9 .8 0 1-.5 1.5-.5s.7.5 1.5.5c2 0 5.5-4 5.5-9'
+                  ' 0-6-5-6-7-4.5z"/><path d="M14 9.5c0-2 1-3.5 3-4.5"/>',
+    "emoji_activity": '<circle cx="14" cy="14" r="9"/><path d="M5 14h18M14 5v18M8 7.5c2.5 3.5 2.5 9.5 0 13'
+                      'M20 7.5c-2.5 3.5-2.5 9.5 0 13"/>',
+    "emoji_travel": '<path d="M5.5 18v-3.5L8 9h12l2.5 5.5V18z"/><path d="M5.5 14.5h17"/>'
+                    '<circle cx="9.5" cy="20.5" r="1.5"/><circle cx="18.5" cy="20.5" r="1.5"/>',
+    "emoji_objects": '<path d="M10.5 18.5c0-2-3-3.5-3-7.5a6.5 6.5 0 0 1 13 0c0 4-3 5.5-3 7.5z"/><path d="M11 21.5h6M12 24h4"/>',
+    "emoji_symbols": '<path d="M14 22s-8-5-8-10.5A4.3 4.3 0 0 1 14 9a4.3 4.3 0 0 1 8 2.5C22 17 14 22 14 22z"/>',
+    "emoji_flags": '<path d="M8 24V5M8 6h12l-2.5 4 2.5 4H8"/>',
     # Long / Short position jako v TradingView: horní a dolní čára s kotevním
     # bodem vlevo, mezi nimi čára vstupu přes celou šířku; písmeno L leží
     # v (větší) zóně cíle nad vstupem, písmeno S v zóně cíle pod vstupem
@@ -71,6 +86,8 @@ _ICON_PATHS: dict[str, str] = {
     "frvp": '<circle cx="5" cy="5" r="1.8"/><path d="M5 6.8V24"/><circle cx="23" cy="23" r="1.8"/><path d="M23 4v17.2"/>'
             '<path d="M7 8h7M7 12h12M7 16h9M7 20h5"/>',
     # Měřič: pravítko s dílky
+    # Přiblížení oblasti: lupa s plusem
+    "zoom_in": '<circle cx="12.5" cy="12.5" r="7"/><path d="M17.5 17.5 23 23M12.5 9.5v6M9.5 12.5h6"/>',
     "measure": '<path d="M4 19 19 4l5 5L9 24z"/><path d="M7.5 15.5l2 2M10.5 12.5l3 3M13.5 9.5l2 2M16.5 6.5l3 3"/>',
     # Magnet (a vypnutý magnet s přeškrtnutím)
     "magnet": '<path d="M7 5h5v10a2 2 0 0 0 4 0V5h5v10a7 7 0 0 1-14 0z"/><path d="M7 9h5M16 9h5"/>',

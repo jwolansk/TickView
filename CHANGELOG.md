@@ -2,6 +2,19 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.7.0
+
+- Emoji má v liště vlastní tlačítko s výběrem jako v TradingView (kategorie,
+  naposledy použité, stovky emoji); vybrané se klikem do grafu rovnou zakreslí.
+- Emoji je větší a jeho velikost se mění tažením rohů rámečku.
+- Cmd+Z / Ctrl+Z vrátí poslední úpravu kreseb (přidání, smazání, posun, velikost).
+- Štětec zůstává po dokončení tahu aktivní, lze kreslit další tahy.
+- Lišta má samostatná tlačítka Měřič a Přiblížit oblast (výběr úseku tažením)
+  a sekce oddělené čarou.
+- Pravý klik na nástroj v panelu oblíbených nabízí i Settings… s výchozím
+  vzhledem nových kreseb; panel se tlačítkem hvězdy přepíná okamžitě.
+- Nové ikony štětce a paralelního kanálu.
+
 ## 0.6.0
 
 - Štětec kreslí plynulou křivku bez schodů po barech (jako v TradingView).

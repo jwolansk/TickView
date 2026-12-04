@@ -128,6 +128,9 @@ from tickview.logic.styles import (
     POSITION_DEFAULTS,
     POSITION_KINDS,
     POSITION_RISK_UNITS,
+    STICKER_MAX_SIZE,
+    STICKER_MIN_SIZE,
+    STICKER_SIZE,
     TEXT_FONT_SIZES,
     TIMEFRAME_SECTIONS,
     TIMEFRAMES,
@@ -217,6 +220,8 @@ STATIC_SCRIPTS = (
     "i18n.js",
     "lightweight-charts.standalone.production.js",
     "color_picker.js",
+    "emoji_data.js",
+    "emoji_picker.js",
     "dialog_tabs.js",
     "resizers.js",
     "watchlist_dnd.js",
@@ -1078,10 +1083,15 @@ async def _build_index(
              {"section": tr("Tvary")},
              {"mode": "rect", "tooltip": tr("Obdélník"), "icon": "rect"},
          ]},
-        {"id": "g_text", "icon": "text", "tooltip": tr("Text a stickers"),
+        {"id": "g_text", "icon": "text", "tooltip": "Text",
          "tools": [
              {"mode": "text", "tooltip": "Text", "icon": "text"},
-             {"mode": "sticker", "tooltip": "Sticker (emoji)", "icon": "sticker"},
+         ]},
+        # Emoji jako v TradingView: tlačítko otevře výběr emoji po kategoriích
+        # (picker, static/emoji_picker.js), vybrané se klikem rovnou zakreslí
+        {"id": "g_emoji", "icon": "sticker", "tooltip": "Emoji", "picker": "emoji",
+         "tools": [
+             {"mode": "sticker", "tooltip": "Emoji", "icon": "sticker"},
          ]},
         {"id": "g_forecast", "icon": "long",
          "tooltip": tr("Prognózy, objem a měření (Long / Short position, FRVP, měřič)"),
@@ -1094,6 +1104,13 @@ async def _build_index(
              {"section": tr("Měření")},
              {"mode": "measure", "tooltip": tr("Měřič (Δcena, %, bary)"), "icon": "measure"},
          ]},
+    ]
+    # Samostatná tlačítka nástrojů pod skupinami (jako v TradingView): pravítko
+    # (měřič je i ve skupině prognóz s hvězdičkou) a přiblížení oblasti;
+    # (režim, tooltip, ikona)
+    QUICK_TOOLS = [
+        ("measure", tr("Měřič (Δcena, %, bary)"), "measure"),
+        ("zoom_in", tr("Přiblížit oblast (tažením vyberte časový úsek)"), "zoom_in"),
     ]
     # Režimy všech nástrojů v pořadí lišty (oblíbené v plovoucím panelu)
     TOOL_MODES = [tool["mode"] for group in DRAWING_GROUPS for tool in group["tools"] if "mode" in tool]
@@ -1122,7 +1139,6 @@ async def _build_index(
         "short": "Short position",
         FRVP_KIND: "FRVP",
     }
-    EMOJIS = ["😀", "🚀", "💰", "📈", "📉", "👍", "⚡", "🎯"]
 
     async def set_drawing_mode(mode) -> None:
         # Nastaví nástroj ve všech grafech rozložení (výběr z Pythonu, např. replay)
@@ -1147,13 +1163,17 @@ async def _build_index(
             if not button:
                 continue
             tool = next((tool for tool in group["tools"] if tool.get("mode") == mode), None)
-            button.classes(
-                add="drawing-btn-active" if tool else "",
-                remove="" if tool else "drawing-btn-active",
-            )
+            paint_active(button, tool is not None)
             if tool:
                 drawing_icons[group["id"]].content = svg(tool["icon"])
+        # Samostatná tlačítka nástrojů (pravítko, přiblížení) svítí podle režimu
+        for quick_mode, quick_button in quick_tool_buttons.items():
+            paint_active(quick_button, quick_mode == mode)
         return mode
+
+    def paint_active(button, on: bool) -> None:
+        # Zvýraznění aktivního tlačítka lišty kreslení (nástroj, skupina, akce)
+        button.classes(add="drawing-btn-active" if on else "", remove="" if on else "drawing-btn-active")
 
     async def load_drawing_defaults() -> dict:
         # Výchozí styl nových kreseb: uživatelská výchozí šablona typu kresby
@@ -1195,6 +1215,8 @@ async def _build_index(
             "widths": [[width, tr(label)] for width, label in DRAWING_LINE_WIDTHS.items()],
             "lineStyles": [[style, tr(label)] for style, label in DRAWING_LINE_STYLES.items()],
             "templates": templates,
+            # Velikost emoji stickeru: výchozí a meze pro tažení rohů rámečku
+            "stickerSize": {"default": STICKER_SIZE, "min": STICKER_MIN_SIZE, "max": STICKER_MAX_SIZE},
         }
 
     async def push_drawing_config() -> None:
@@ -1280,12 +1302,11 @@ async def _build_index(
         # Ikona hvězdy v liště: plná = panel oblíbených zobrazen
         set_action_icon("favorites", "star" if state["favorites_visible"] else "star_border")
 
-    async def toggle_favorites_bar() -> None:
-        # Tlačítko hvězdy v liště: zobrazí / skryje plovoucí panel oblíbených
-        state["favorites_visible"] = not state.get("favorites_visible", True)
-        visible = state["favorites_visible"]
+    async def toggle_favorites_bar(visible: bool) -> None:
+        # Tlačítko hvězdy v liště: panel oblíbených i ikonu přepnul už prohlížeč
+        # (bez čekání na Python), tady se stav jen zapamatuje a uloží
+        state["favorites_visible"] = visible
         paint_favorites_button()
-        active().chart.set_favorites_visible(visible)
         await cache.set_setting("favorites_visible", "1" if visible else "0")
         show_status(tr("Panel oblíbených nástrojů zobrazen.") if visible else tr("Panel oblíbených nástrojů skryt."))
 
@@ -1311,7 +1332,7 @@ async def _build_index(
 
     def paint_action(action: str, on: bool) -> None:
         # Zvýrazní akční tlačítko lišty (magnet, tužka, zámek, oko)
-        action_buttons[action].classes(add="drawing-btn-active" if on else "", remove="" if on else "drawing-btn-active")
+        paint_active(action_buttons[action], on)
 
     async def set_magnet(mode) -> None:
         # Magnet: přichytávání bodů kreseb k OHLC svíčky pod kurzorem (všechny
@@ -1570,7 +1591,11 @@ async def _build_index(
         # Kanál: úrovně, prodloužení a pozadí; Coordinates s cenovým posunem druhé čáry
         channel_style_fields.set_visibility(is_channel)
         channel_coords_fields.set_visibility(is_channel)
-        coords_tab.set_visibility(is_frvp or is_fib or is_channel)
+        # Settings nástroje (výchozí vzhled bez kresby) nemá souřadnice ani ceny pozice
+        is_defaults = bool((state.get("drawing_settings") or {}).get("defaults"))
+        coords_tab.set_visibility((is_frvp or is_fib or is_channel) and not is_defaults)
+        for level_field in position_level_fields:
+            level_field.set_visibility(not is_defaults)
         # Kresby s vlastními poli čáry (bez obecné barvy, šířky a stylu)
         has_own_style = is_position or is_fib or is_channel or is_brush
         # Štětec: čára s konci tahu a pozadí (jako v TradingView)
@@ -1634,6 +1659,17 @@ async def _build_index(
         drawing_text.value = payload.get("text") or ""
         label_text.value = payload.get("text") or ""
         await show_drawing_dialog(kind, DRAWING_LABELS.get(kind, kind))
+
+    async def open_tool_settings(kind: str, pane: ChartPane) -> None:
+        # Settings nástroje (pravý klik v panelu oblíbených / na liště): dialog
+        # bez kresby s výchozím vzhledem nových kreseb typu; Ok ho uloží jako
+        # výchozí šablonu (jako „Save as default“)
+        state["drawing_settings"] = {"id": None, "kind": kind, "points": [], "pane": pane, "defaults": True}
+        apply_drawing_template(state["drawing_defaults"][kind])
+        drawing_text.value = ""
+        label_text.value = ""
+        title = tr("{drawing} – výchozí nastavení").format(drawing=DRAWING_LABELS.get(kind, kind))
+        await show_drawing_dialog(kind, title)
 
     async def refresh_symbol_drawings(pane: ChartPane, skip: ChartPane | None = None) -> None:
         """Znovu načte kresby ve všech grafech se stejným vlastníkem kreseb jako pane (kromě skip).
@@ -1705,6 +1741,13 @@ async def _build_index(
             return
         kind = current["kind"]
         color, options, text = values["color"], values["options"], values["text"]
+        if current.get("defaults"):
+            # Settings nástroje: vzhled se uloží jako výchozí pro nové kresby
+            # typu (stejně jako Template → Save as default)
+            await drawing_templates.save_default()
+            drawing_preview.confirm()
+            drawing_settings_dialog.close()
+            return
         if kind == "text" and not text:
             ui.notify(tr("Text nesmí být prázdný."), type="warning")
             return
@@ -1880,7 +1923,7 @@ async def _build_index(
     # Události grafu, které vznikly interakcí uživatele v konkrétním grafu –
     # ten se před zpracováním stane aktivním (dialogy pak míří na něj)
     USER_EVENTS = {
-        "indicator", "text_request", "sticker_request", "drawing_settings", "chart_settings",
+        "indicator", "text_request", "drawing_settings", "tool_settings", "chart_settings",
         "symbol_search", "alert_request", "alert_action", "replay_pick", "replay_position_order",
         "drawing_template",
     }
@@ -1939,18 +1982,11 @@ async def _build_index(
             elif action == "trash":
                 await trash_drawings()
             elif action == "favorites":
-                await toggle_favorites_bar()
+                await toggle_favorites_bar(bool(payload.get("visible")))
         elif event_type == "favorites":
             await save_favorites(payload.get("modes"))
         elif event_type == "favorites_position":
             await save_favorites_position(payload.get("left"), payload.get("top"))
-        elif event_type == "sticker_request":
-            state["sticker_pending"] = {
-                "pane": pane,
-                "time": int(payload.get("time")),
-                "price": float(payload.get("price")),
-            }
-            sticker_dialog.open()
         elif event_type == "delete":
             drawing_id = payload.get("id")
             if drawing_id:
@@ -1959,9 +1995,17 @@ async def _build_index(
         elif event_type == "update":
             drawing_id = payload.get("id")
             if drawing_id:
-                await cache.update_drawing(*pane.drawing_owner, int(drawing_id), drawing_points(payload), payload.get("text"))
+                # Sticker ukládá i velikost (tažení rohu rámečku), ostatní jen body a text
+                options = None
+                if payload.get("kind") == "sticker":
+                    options = normalize_drawing_style({"options": payload.get("options")}, "sticker")["options"]
+                await cache.update_drawing(
+                    *pane.drawing_owner, int(drawing_id), drawing_points(payload), payload.get("text"), options
+                )
                 alert_engine.drawing_changed(int(drawing_id))
                 await refresh_symbol_drawings(pane, skip=pane)
+        elif event_type == "tool_settings" and payload.get("kind") in DRAWING_KINDS_STYLED:
+            await open_tool_settings(payload["kind"], pane)
         elif event_type == "text_request":
             await open_text_dialog(pane, payload.get("time"), payload.get("price"), payload.get("style"))
         elif event_type == "drawing_settings" and payload.get("id"):
@@ -4279,7 +4323,20 @@ async def _build_index(
                             ):
                                 drawing_icons[group["id"]] = icon_html(group["icon"])
                             drawing_buttons[group["id"]] = group_button
-                        ui.separator().props("vertical").classes("toolbar-sep")
+                        ui.separator().classes("toolbar-sep")
+                        # Pravítko a přiblížení: data-tool-mode (výběr v JS,
+                        # zvýraznění highlight_tool)
+                        quick_tool_buttons = {}
+                        for quick_mode, tooltip, icon in QUICK_TOOLS:
+                            with (
+                                ui.button(color=None)
+                                .props(f"flat dense data-tool-mode={quick_mode}")
+                                .classes("drawing-btn")
+                                .tooltip(tooltip) as quick_button
+                            ):
+                                icon_html(icon)
+                            quick_tool_buttons[quick_mode] = quick_button
+                        ui.separator().classes("toolbar-sep")
                         # Akční tlačítka (zpracovává je on_drawing_finished přes frontu)
                         action_buttons = {}
                         # Prvky s SVG ikonou akčních tlačítek (přepínání ikony)
@@ -4485,26 +4542,6 @@ async def _build_index(
         with ui.row().classes("tv-settings-actions w-full"):
             settings_buttons(alerts_confirm_dialog, submit_alerts_confirm)
 
-    # Dialog pro výběr stickeru (emoji)
-    with ui.dialog() as sticker_dialog, ui.card().classes("settings-dialog"):
-        with ui.column().classes("indicator-dialog-body"):
-            ui.label(tr("Vyberte sticker")).classes("settings-note")
-            with ui.row().classes("emoji-row"):
-                for emoji in EMOJIS:
-                    ui.button(emoji, on_click=lambda _, e=emoji: place_sticker(e)).props(
-                        "flat dense size=lg"
-                    ).classes("emoji-button")
-
-    async def place_sticker(emoji: str) -> None:
-        # Po výběru emoji umístí sticker na uloženou pozici kliku (v grafu kliku)
-        pending = state.get("sticker_pending")
-        sticker_dialog.close()
-        if not pending or pending["pane"].closed:
-            return
-        await pending["pane"].chart.add_sticker(pending["time"], pending["price"], emoji)
-        show_status(tr("Sticker {emoji} přidán a uložen.").format(emoji=emoji))
-        state["sticker_pending"] = None
-
     # Nabídka indikátorů ve stylu TradingView: hledání, kategorie vlevo, seznam vpravo
     with ui.dialog() as indicator_dialog, ui.card().classes("ind-dialog"):
         with ui.row().classes("ind-dialog-header w-full"):
@@ -4628,10 +4665,12 @@ async def _build_index(
                         position_risk = ui.number(tr("Riziko"), value=POSITION_DEFAULTS["risk"], min=0).props("outlined dense")
                         position_risk_unit = ui.select(tr_options(POSITION_RISK_UNITS), value=POSITION_DEFAULTS["riskUnit"]).props("outlined dense")
                     position_lot = ui.number(tr("Velikost lotu"), value=POSITION_DEFAULTS["lotSize"], min=0).props("outlined dense")
-                    ui.label(tr("Úrovně")).classes("tv-settings-section")
+                    position_levels_label = ui.label(tr("Úrovně")).classes("tv-settings-section")
                     position_entry = ui.number(tr("Vstup (cena)"), format="%.2f").props("outlined dense")
                     position_target = ui.number(tr("Cíl – Profit level (cena)"), format="%.2f").props("outlined dense")
                     position_stop = ui.number(tr("Stop level (cena)"), format="%.2f").props("outlined dense")
+                    # Úrovně pozice (skryté v Settings nástroje bez kresby)
+                    position_level_fields = (position_levels_label, position_entry, position_target, position_stop)
                 # FRVP: Inputs (řádky, druh objemu, Value Area)
                 frvp_fields = FrvpFields()
                 frvp_input_fields = frvp_fields.build_inputs()

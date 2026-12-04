@@ -193,10 +193,6 @@ class LightweightChart(ui.element):
         """
         self._call("addText", int(time_s), float(price), text, color, options or {})
 
-    async def add_sticker(self, time_s: int, price: float, emoji: str) -> None:
-        """Přidá sticker (emoji) na pozici kliku (po výběru v dialogu)."""
-        self._call("addSticker", int(time_s), float(price), emoji)
-
     def set_timezone(self, setting: str, exchange_timezone: str) -> None:
         """Časové pásmo zobrazení: "local", "exchange", "UTC" nebo IANA název.
 
@@ -227,10 +223,6 @@ class LightweightChart(ui.element):
             visible: zda panel zobrazit.
         """
         self._call("setFavorites", modes, position, visible)
-
-    def set_favorites_visible(self, visible: bool) -> None:
-        """Zobrazí / skryje plovoucí panel oblíbených nástrojů."""
-        self._call("setFavoritesVisible", visible)
 
     def set_overview(self, data: dict | None) -> None:
         """Tabulka scanneru v grafu (logic.scanner.overview_payload); None = skrýt.
@@ -302,9 +294,13 @@ class LightweightChart(ui.element):
         """
         return await self._call_result("barsToTimes", [int(bar) for bar in bars])
 
-    async def set_drawings(self, drawings: list[dict]) -> None:
-        """Nahradí zobrazené kresby (načtené z cache při načtení symbolu)."""
-        self._call("setDrawings", drawings)
+    async def set_drawings(self, drawings: list[dict], owner: str) -> None:
+        """Nahradí zobrazené kresby (načtené z cache při načtení symbolu).
+
+        owner: klíč vlastníka kreseb (zdroj, symbol, rozložení); při jeho změně
+            graf zahodí historii kroků zpět (Cmd/Ctrl+Z).
+        """
+        self._call("setDrawings", drawings, owner)
 
     def preview_drawing(self, drawing_id: int, values: dict) -> None:
         """Živý náhled nastavení kresby (dialog Settings před Ok) jen v grafu, bez uložení.

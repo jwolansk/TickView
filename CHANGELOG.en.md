@@ -2,6 +2,19 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.7.0
+
+- Emoji has its own toolbar button with a picker as in TradingView (categories,
+  recently used, hundreds of emoji); the chosen one is drawn right away by a click in the chart.
+- Emoji is bigger and its size changes by dragging the corners of its frame.
+- Cmd+Z / Ctrl+Z undoes the last drawing change (add, delete, move, size).
+- The brush stays active after finishing a stroke, so more strokes can be drawn.
+- The toolbar has separate Measure and Zoom in (drag to select a range) buttons
+  and sections divided by a line.
+- Right-clicking a tool in the favorites panel also offers Settings… with the default
+  look of new drawings; the star button toggles the panel instantly.
+- New brush and parallel channel icons.
+
 ## 0.6.0
 
 - The brush draws a smooth curve without steps between bars (as in TradingView).

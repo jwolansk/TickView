@@ -69,7 +69,12 @@ window.TickViewChart = (function () {
   const MAGIC_SPEED_MAX = 900;
   const MAGIC_PER_CLICK = 70;
   const MAGIC_MAX_PARTICLES = 420;
-  const MAGIC_FONT = '18px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  // Písmo barevných emoji bez velikosti (sticker, magie); velikost stickeru
+  // a její meze posílá Python v drawingConfig.stickerSize
+  const EMOJI_FONT_FAMILY = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  // Poloviční strana rámečku stickeru vůči velikosti emoji (rámeček s okrajem)
+  const STICKER_BOX_RATIO = 0.6;
+  const MAGIC_FONT = '18px ' + EMOJI_FONT_FAMILY;
 
   // Stav jednotlivých instancí grafu (id kontejneru -> stav)
   const state = new Map();
@@ -93,7 +98,10 @@ window.TickViewChart = (function () {
   let alertLineKinds = [];
   // Konfigurace kreslení z Pythonu (setDrawingConfig): druhy se stylem
   // a s popiskem, šířky a styly čar s popisky, šablony {druh: {název: styl}}
-  let drawingConfig = { kinds: [], lineKinds: [], labelKinds: [], widths: [], lineStyles: [], templates: {} };
+  let drawingConfig = {
+    kinds: [], lineKinds: [], labelKinds: [], widths: [], lineStyles: [], templates: {},
+    stickerSize: { default: 48, min: 16, max: 320 },
+  };
   // Šablona zvolená u nástroje pro nové objekty {druh: název} (bez položky =
   // výchozí šablona typu)
   const toolTemplate = {};
@@ -958,6 +966,10 @@ window.TickViewChart = (function () {
       indicatorLastTime: -Infinity,
       finishedQueue: [],
       measure: null,
+      // Přiblížení oblasti (nástroj zoom_in): {start: bod} po prvním bodu výběru
+      zoomSelect: null,
+      // Historie úprav kreseb pro Cmd/Ctrl+Z (nejnovější na konci, viz pushUndo)
+      undoStack: [],
       // Donačítání starší historie při posunu doleva
       olderLoading: false,
       olderExhausted: false,
@@ -1010,14 +1022,24 @@ window.TickViewChart = (function () {
       if (!s.overlay.mode || s.overlay.mode === 'cursor' || isPressMode(s)) return;
       const point = overlayPoint(s, event);
       if (!point) return;
-      if (s.overlay.mode === 'text' || s.overlay.mode === 'sticker') {
-        // Text a sticker: anchor pošleme Pythonu, dialog se zeptá na text / emoji
+      if (s.overlay.mode === 'sticker') {
+        // Sticker: emoji vybrané ve výběru emoji se zakreslí rovnou na místo kliku
+        queueNewDrawing(s, {
+          kind: 'sticker',
+          points: [{ time: point.time, price: point.price }],
+          text: window.TickViewEmojiPicker.currentEmoji(),
+        });
+        returnToCursor(s);
+        return;
+      }
+      if (s.overlay.mode === 'text') {
+        // Text: anchor pošleme Pythonu, dialog se zeptá na text
         s.finishedQueue.push({
-          type: s.overlay.mode + '_request',
+          type: 'text_request',
           time: point.time,
           price: point.price,
           // Šablona zvolená u nástroje Text vyplní dialog (jinak výchozí šablona)
-          style: toolTemplate[s.overlay.mode] ? defaultStyle(s, s.overlay.mode) : null,
+          style: toolTemplate.text ? defaultStyle(s, 'text') : null,
         });
         returnToCursor(s);
         return;
@@ -1097,9 +1119,10 @@ window.TickViewChart = (function () {
     overlay.addEventListener('contextmenu', (event) => {
       if (!s.overlay.mode) return;
       event.preventDefault();
-      if (s.overlay.pending || s.measure) {
+      if (s.overlay.pending || s.measure || s.zoomSelect) {
         s.overlay.pending = null;
         s.measure = null;
+        s.zoomSelect = null;
         redrawOverlay(s);
       } else {
         exitTool(s);
@@ -1265,9 +1288,17 @@ window.TickViewChart = (function () {
       const toolbar = event.target.closest('.drawing-toolbar');
       if (toolbar && s) {
         const groupButton = event.target.closest('[data-tool-group]');
+        const modeButton = event.target.closest('[data-tool-mode]');
         const actionButton = event.target.closest('[data-tool-action]');
         if (groupButton) {
           openToolFlyout(s, groupButton.dataset.toolGroup, groupButton);
+        } else if (modeButton) {
+          // Samostatné tlačítko nástroje (pravítko, přiblížení oblasti)
+          closeFlyout();
+          selectTool(s, modeButton.dataset.toolMode);
+        } else if (actionButton && actionButton.dataset.toolAction === 'favorites') {
+          // Panel oblíbených se přepne hned v prohlížeči (Python jen uloží stav)
+          toggleFavoritesPanel(s, actionButton);
         } else if (actionButton && actionButton.dataset.toolAction === 'magnet') {
           // Magnet má nabídku režimů (slabý / silný / vypnuto) jako v TradingView
           openMagnetFlyout(s, actionButton);
@@ -1289,7 +1320,7 @@ window.TickViewChart = (function () {
       if (tools.length !== 1) return;
       event.preventDefault();
       closeFlyout();
-      showContextMenu(event.clientX, event.clientY, [favoriteMenuItem(tools[0].mode)]);
+      showContextMenu(event.clientX, event.clientY, toolMenuItems(tools[0].mode));
     });
     // Escape zruší rozepsanou kresbu / měřič, ukončí aktivní nástroj (návrat
     // na kurzor jako v TradingView) a zruší označení (jen mimo vstupní pole)
@@ -1297,7 +1328,11 @@ window.TickViewChart = (function () {
       const s = activeState();
       const tag = (event.target.tagName || '').toUpperCase();
       if (!s || tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (event.key === 'Escape') {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
+        // Cmd+Z / Ctrl+Z vrátí poslední úpravu kreseb aktivního grafu
+        event.preventDefault();
+        undo(s);
+      } else if (event.key === 'Escape') {
         if (s.overlay.mode) exitTool(s);
         for (const other of state.values()) {
           selectDrawing(other, -1);
@@ -1356,22 +1391,106 @@ window.TickViewChart = (function () {
     // Po tažení uložíme změnu (jen když se pozice reálně změnily)
     if (drag.moved && drag.index >= 0) {
       const drawing = s.overlay.drawings[drag.index];
-      if (drawing && drawing.id) {
-        s.finishedQueue.push({
-          type: 'update',
-          id: drawing.id,
-          points: drawing.points,
-          text: drawing.text || null,
-        });
-      } else if (drawing) {
-        // Kresba ještě nemá id: čeká-li "add" ve frontě, posunuté body dáme
-        // rovnou do něj, jinak se uloží po přiřazení id (assignDrawingId)
-        const event = s.finishedQueue.find((e) => e.type === 'add' && e.localId === drawing.localId);
-        if (event) event.points = drawing.points;
-        else drawing.dirty = true;
+      if (drawing) {
+        pushUndo(s, { type: 'change', drawing: drawing, points: drag.origin, options: drag.originOptions });
+        queueDrawingChange(s, drawing);
       }
     }
     s.overlay.drag = null;
+  }
+
+  // Uloží změněné body (a velikost stickeru) kresby. Kresba ještě bez id:
+  // čeká-li "add" ve frontě, změnu dáme rovnou do něj, jinak se uloží
+  // po přiřazení id (assignDrawingId)
+  function queueDrawingChange(s, drawing) {
+    if (drawing.id) {
+      s.finishedQueue.push({
+        type: 'update',
+        id: drawing.id,
+        kind: drawing.kind,
+        points: drawing.points,
+        text: drawing.text || null,
+        options: drawing.options || {},
+      });
+      return;
+    }
+    const event = s.finishedQueue.find((e) => e.type === 'add' && e.localId === drawing.localId);
+    if (event) {
+      event.points = drawing.points;
+      event.options = drawing.options;
+    } else {
+      drawing.dirty = true;
+    }
+  }
+
+  // Nejvýš kroků zpět na graf (starší úpravy se zahodí)
+  const UNDO_LIMIT = 100;
+
+  // Zapamatuje úpravu kresby pro Cmd/Ctrl+Z: {type: 'add', drawing} nová
+  // kresba, {type: 'delete', drawings} smazané kresby, {type: 'change',
+  // drawing, points, options} stav kresby před tažením
+  function pushUndo(s, entry) {
+    s.undoStack.push(entry);
+    if (s.undoStack.length > UNDO_LIMIT) s.undoStack.shift();
+  }
+
+  // Kresba z historie v aktuálním seznamu: stejný objekt, nebo (po novém
+  // načtení kreseb z backendu) kresba se stejným id; -1 = už neexistuje
+  function undoIndex(s, drawing) {
+    const index = s.overlay.drawings.indexOf(drawing);
+    if (index >= 0 || !drawing.id) return index;
+    return s.overlay.drawings.findIndex((item) => item.id === drawing.id);
+  }
+
+  // Krok zpět (Cmd/Ctrl+Z): vrátí poslední úpravu kreseb grafu; úpravy kreseb,
+  // které mezitím zmizely (jiný symbol, smazání jinde), se přeskočí
+  function undo(s) {
+    if (s.locked) return;
+    s.undoing = true;
+    try {
+      undoStep(s);
+    } finally {
+      s.undoing = false;
+    }
+    redrawOverlay(s);
+  }
+
+  // Provede jeden krok zpět (viz undo); kroky kreseb, které už neexistují, přeskočí
+  function undoStep(s) {
+    while (s.undoStack.length) {
+      const entry = s.undoStack.pop();
+      if (entry.type === 'delete') {
+        // Smazané kresby se přidají znovu (nové id) a starší kroky historie
+        // pak míří na jejich nové objekty (mapa starý → obnovený objekt)
+        const restored = new Map();
+        for (const old of entry.drawings) {
+          restored.set(old, queueNewDrawing(s, {
+            kind: old.kind,
+            points: old.points,
+            color: old.color,
+            options: old.options,
+            text: old.text,
+          }));
+        }
+        const current = (item) => restored.get(item) || item;
+        for (const other of s.undoStack) {
+          if (other.drawing) other.drawing = current(other.drawing);
+          if (other.drawings) other.drawings = other.drawings.map(current);
+        }
+        return;
+      }
+      const index = undoIndex(s, entry.drawing);
+      if (index < 0) continue;
+      if (entry.type === 'add') {
+        removeDrawing(s, index);
+      } else {
+        const drawing = s.overlay.drawings[index];
+        drawing.points = entry.points;
+        drawing.options = entry.options;
+        queueDrawingChange(s, drawing);
+      }
+      return;
+    }
   }
 
   // Stav aktivního grafu (bez aktivního první existující graf, jinak null)
@@ -2056,6 +2175,10 @@ window.TickViewChart = (function () {
     closeFlyout();
     const group = toolGroups.find((g) => g.id === groupId);
     if (!group) return;
+    if (group.picker === 'emoji') {
+      openEmojiFlyout(s, anchorButton);
+      return;
+    }
     const tools = groupTools(group);
     if (tools.length === 1) {
       // Skupina s jediným nástrojem se aktivuje rovnou
@@ -2074,6 +2197,16 @@ window.TickViewChart = (function () {
       flyout.appendChild(item);
     }
     placeFlyout(flyout, anchorButton);
+  }
+
+  // Výběr emoji (static/emoji_picker.js) u tlačítka lišty: zvolené emoji
+  // zapne nástroj sticker, další klik do grafu ho rovnou zakreslí
+  function openEmojiFlyout(s, anchorButton) {
+    const picker = window.TickViewEmojiPicker.element(toolIcon, () => {
+      closeFlyout();
+      applyTool(s, 'sticker');
+    });
+    placeFlyout(picker, anchorButton);
   }
 
   // Hvězdička položky flyoutu: přidá / odebere nástroj z oblíbených (nevybírá ho)
@@ -2098,6 +2231,19 @@ window.TickViewChart = (function () {
   function favoriteMenuItem(mode) {
     const on = fav.modes.includes(mode);
     return [on ? tvTr('Odebrat z oblíbených') : tvTr('Přidat do oblíbených'), () => toggleFavorite(mode), on ? 'star' : 'star_border'];
+  }
+
+  // Pravý klik na nástroj (panel oblíbených, skupina lišty s jedním nástrojem):
+  // oblíbené a u kreseb se stylem Settings… s výchozím vzhledem nových kreseb
+  function toolMenuItems(mode) {
+    const items = [favoriteMenuItem(mode)];
+    if (drawingConfig.kinds.includes(mode)) {
+      items.push(['Settings…', () => {
+        const s = activeState();
+        if (s) s.finishedQueue.push({ type: 'tool_settings', kind: mode });
+      }, 'settings']);
+    }
+    return items;
   }
 
   // Přepne nástroj v oblíbených; seznam se drží v pořadí lišty a ukládá v Pythonu
@@ -2146,15 +2292,25 @@ window.TickViewChart = (function () {
         const s = activeState();
         if (s) selectTool(s, tool.mode);
       });
-      // Pravý klik na nástroj v panelu ho z oblíbených odebere
+      // Pravý klik na nástroj v panelu: odebrání z oblíbených a Settings nástroje
       button.addEventListener('contextmenu', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        showContextMenu(event.clientX, event.clientY, [favoriteMenuItem(tool.mode)]);
+        showContextMenu(event.clientX, event.clientY, toolMenuItems(tool.mode));
       });
       panel.appendChild(button);
     }
     positionFavorites();
+  }
+
+  // Tlačítko hvězdy v liště: panel oblíbených a ikonu tlačítka přepne hned,
+  // Python stav jen uloží (zpět do grafu ho neposílá – nepřepíše rychlé klikání)
+  function toggleFavoritesPanel(s, button) {
+    fav.visible = !fav.visible;
+    renderFavorites();
+    const icon = button.querySelector('.tv-icon-wrap');
+    if (icon) icon.innerHTML = toolIcons[fav.visible ? 'star' : 'star_border'] || '';
+    s.finishedQueue.push({ type: 'action', action: 'favorites', visible: fav.visible });
   }
 
   // Zvýrazní v panelu oblíbených nástroj aktivního grafu (bez přestavby panelu)
@@ -2242,6 +2398,7 @@ window.TickViewChart = (function () {
       widths: list(data.widths),
       lineStyles: list(data.lineStyles),
       templates: data.templates && typeof data.templates === 'object' ? data.templates : {},
+      stickerSize: data.stickerSize || drawingConfig.stickerSize,
     };
     for (const kind of Object.keys(toolTemplate)) {
       if (!templatesOf(kind)[toolTemplate[kind]]) delete toolTemplate[kind];
@@ -2512,6 +2669,9 @@ window.TickViewChart = (function () {
     flyout.style.left = anchorButton.offsetLeft + anchorButton.offsetWidth + 2 + 'px';
     flyout.style.top = anchorButton.offsetTop + 'px';
     area.appendChild(flyout);
+    // Vysoký flyout (výběr emoji) by přetekl spodní okraj grafu – posuneme ho výš
+    const overflow = flyout.offsetTop + flyout.offsetHeight - area.clientHeight;
+    if (overflow > 0) flyout.style.top = Math.max(0, flyout.offsetTop - overflow) + 'px';
   }
 
   // Režimy magnetu pro nabídku (id, ikona, popis)
@@ -2778,6 +2938,7 @@ window.TickViewChart = (function () {
     s.overlay.pending = null;
     s.overlay.hover = null;
     s.measure = null;
+    s.zoomSelect = null;
     clearCrosshair(s);
     applyTool(s, null);
   }
@@ -3720,6 +3881,7 @@ window.TickViewChart = (function () {
     s.overlay.pending = null;
     s.overlay.previewPoint = null;
     if (s.overlay.mode !== 'measure') s.measure = null;
+    if (s.overlay.mode !== ZOOM_IN_MODE) s.zoomSelect = null;
     // Aktivní kreslicí nástroj = crosshair kurzor na overlay (v kurzoru je crosshair grafu)
     s.overlay.canvas.classList.toggle('drawing-active', !!mode);
     redrawOverlay(s);
@@ -3738,12 +3900,6 @@ window.TickViewChart = (function () {
   function setFavorites(id, modes, position, visible) {
     fav.modes = Array.isArray(modes) ? modes : [];
     fav.pos = position;
-    fav.visible = !!visible;
-    renderFavorites();
-  }
-
-  // Zobrazí / skryje plovoucí panel oblíbených (tlačítko hvězdy v liště)
-  function setFavoritesVisible(id, visible) {
     fav.visible = !!visible;
     renderFavorites();
   }
@@ -3800,11 +3956,16 @@ window.TickViewChart = (function () {
     redrawOverlay(s);
   }
 
-  // Nahradí kresby zobrazené k symbolu (načtené z backendu)
-  // Nahradí kresby zobrazené k symbolu (načtené z backendu při načtení symbolu)
-  function setDrawings(id, drawings) {
+  // Nahradí kresby zobrazené k symbolu (načtené z backendu); owner = klíč
+  // vlastníka kreseb – při jeho změně (jiný symbol, rozložení, replay) se
+  // zahodí historie kroků zpět, aby Cmd/Ctrl+Z neobnovil kresbu jiného symbolu
+  function setDrawings(id, drawings, owner) {
     const s = state.get(id);
     if (!s) return;
+    if (owner !== s.drawingOwner) {
+      s.drawingOwner = owner;
+      s.undoStack = [];
+    }
     const selectedId = (s.overlay.drawings[s.overlay.selected] || {}).id;
     s.overlay.drawings = (drawings || []).map((d) => ({
       id: d.id,
@@ -3844,13 +4005,15 @@ window.TickViewChart = (function () {
   // Přidá novou kresbu do grafu a do fronty k uložení; id z databáze jí
   // dodatečně přiřadí Python přes assignDrawingId (podle lokálního id).
   // Barvu a volby (šířka, styl čáry, písmo) převezme z výchozího stylu typu
+  // Vrací přidanou kresbu (obnova krokem zpět – s.undoing – se do historie
+  // nezapisuje a překreslí se až po celém kroku)
   function queueNewDrawing(s, drawing) {
     const style = defaultStyle(s, drawing.kind);
     drawing.color = drawing.color || style.color;
     drawing.options = Object.assign({}, style.options, drawing.options || {});
     drawing.localId = s.nextLocalId++;
     s.overlay.drawings.push(drawing);
-    redrawOverlay(s);
+    if (!s.undoing) redrawOverlay(s);
     s.finishedQueue.push({
       type: 'add',
       localId: drawing.localId,
@@ -3860,6 +4023,8 @@ window.TickViewChart = (function () {
       options: drawing.options,
       text: drawing.text || null,
     });
+    if (!s.undoing) pushUndo(s, { type: 'add', drawing: drawing });
+    return drawing;
   }
 
   // Přidá textovou kresbu po potvrzení dialogu Text (barva a volby písma,
@@ -3883,6 +4048,7 @@ window.TickViewChart = (function () {
     if (deleteSelected(s)) return 1;
     // Smazat vše: každá kresba jde do fronty pro backend
     for (const drawing of s.overlay.drawings) queueDeletion(s, drawing);
+    if (s.overlay.drawings.length) pushUndo(s, { type: 'delete', drawings: s.overlay.drawings });
     const count = s.overlay.drawings.length;
     s.overlay.drawings = [];
     s.overlay.selected = -1;
@@ -3890,12 +4056,14 @@ window.TickViewChart = (function () {
     return count;
   }
 
-  // Smaže kresbu podle indexu (lokálně + fronta pro backend); vrátí true při smazání
+  // Smaže kresbu podle indexu (lokálně + fronta pro backend); vrátí true při
+  // smazání (krok zpět – s.undoing – se do historie nezapisuje)
   function removeDrawing(s, index) {
     const drawing = s.overlay.drawings[index];
     if (!drawing) return false;
     s.overlay.drawings.splice(index, 1);
     queueDeletion(s, drawing);
+    if (!s.undoing) pushUndo(s, { type: 'delete', drawings: [drawing] });
     if (s.overlay.selected === index) s.overlay.selected = -1;
     redrawOverlay(s);
     return true;
@@ -3948,6 +4116,7 @@ window.TickViewChart = (function () {
   // Štětci body přibývají už při tažení, stačí mu rozepsaná kresba
   function hasStartedPoint(s) {
     if (s.overlay.mode === 'brush') return !!s.overlay.pending;
+    if (s.overlay.mode === ZOOM_IN_MODE) return !!s.zoomSelect;
     const points = s.overlay.mode === 'measure' ? s.measure && s.measure.points : s.overlay.pending && s.overlay.pending.points;
     return !!points && points.length === 1;
   }
@@ -3955,7 +4124,55 @@ window.TickViewChart = (function () {
   // Bod ze stisku / puštění tlačítka předá měřiči nebo kreslení
   function handlePressPoint(s, point) {
     if (s.overlay.mode === 'measure') handleMeasureClick(s, point);
+    else if (s.overlay.mode === ZOOM_IN_MODE) handleZoomClick(s, point);
     else handleDrawingClick(s, point);
+  }
+
+  // Přiblížení oblasti jako v TradingView: první bod začne výběr, druhý
+  // (puštění po tažení nebo další klik) přiblíží graf na vybraný časový úsek
+  // (cena se přizpůsobí automaticky) a vrátí kurzor
+  function handleZoomClick(s, point) {
+    if (!s.zoomSelect) {
+      s.zoomSelect = { start: point };
+      redrawOverlay(s);
+      return;
+    }
+    const start = s.zoomSelect.start;
+    s.zoomSelect = null;
+    zoomToPoints(s, start, point);
+    returnToCursor(s);
+    redrawOverlay(s);
+  }
+
+  // Zobrazí logický rozsah mezi body; příliš úzký výběr (pod jeden bar) se ignoruje
+  function zoomToPoints(s, a, b) {
+    const timeScale = s.chart.timeScale();
+    const pixelA = pointToPixel(s, a);
+    const pixelB = pointToPixel(s, b);
+    if (!pixelA || !pixelB) return;
+    const from = timeScale.coordinateToLogical(Math.min(pixelA.x, pixelB.x));
+    const to = timeScale.coordinateToLogical(Math.max(pixelA.x, pixelB.x));
+    if (from === null || to === null || to - from < 1) return;
+    timeScale.setVisibleLogicalRange({ from: from, to: to });
+  }
+
+  // Rozepsaný výběr přiblížení: svislý pruh přes celou výšku grafu od
+  // prvního bodu k pozici kurzoru (přibližuje se jen čas)
+  function drawZoomSelection(ctx, s, paneHeight) {
+    if (!s.zoomSelect || !s.overlay.previewPoint) return;
+    const a = pointToPixel(s, s.zoomSelect.start);
+    const b = pointToPixel(s, s.overlay.previewPoint);
+    if (!a || !b) return;
+    const left = Math.min(a.x, b.x);
+    const width = Math.max(Math.abs(b.x - a.x), 1);
+    ctx.save();
+    ctx.fillStyle = withAlpha(MEASURE_UP, 0.15);
+    ctx.fillRect(left, 0, width, paneHeight);
+    ctx.strokeStyle = MEASURE_UP;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeRect(left + 0.5, 0.5, width - 1, paneHeight - 1);
+    ctx.restore();
   }
 
   // Bod kresby z události myši na překryvném canvasu (přichycený magnetem);
@@ -4034,10 +4251,14 @@ window.TickViewChart = (function () {
     returnToCursor(s);
   }
 
+  // Nástroje, které po dokončení kresby zůstávají aktivní i bez tužky: štětec
+  // (další tahy; ukončí ho Escape, pravý klik nebo jiný nástroj)
+  const STICKY_MODES = new Set(['brush']);
+
   // TradingView: bez zapnutého režimu tužky se po nakreslení vrací kurzor
   // (Python se o tom dozví událostí "tool" a zvýrazní skupinu kurzoru)
   function returnToCursor(s) {
-    if (s.keepTool) return;
+    if (s.keepTool || STICKY_MODES.has(s.overlay.mode)) return;
     applyTool(s, null);
   }
 
@@ -4062,17 +4283,6 @@ window.TickViewChart = (function () {
     }
   }
 
-  // Přidá sticker (emoji kresba, velké písmo)
-  function addSticker(id, time, price, emoji) {
-    const s = state.get(id);
-    if (!s) return;
-    queueNewDrawing(s, {
-      kind: 'sticker',
-      points: [{ time: Number(time), price: Number(price) }],
-      text: emoji,
-    });
-  }
-
   // Python uložil novou kresbu: přiřadí jí id z databáze. Kresba mezitím
   // smazaná se smaže i v databázi, posunutá se uloží s novými body
   function assignDrawingId(id, localId, drawingId) {
@@ -4086,7 +4296,7 @@ window.TickViewChart = (function () {
     drawing.id = drawingId;
     if (drawing.dirty) {
       drawing.dirty = false;
-      s.finishedQueue.push({ type: 'update', id: drawingId, points: drawing.points, text: drawing.text || null });
+      queueDrawingChange(s, drawing);
     }
   }
 
@@ -4096,12 +4306,38 @@ window.TickViewChart = (function () {
   // úchopy (vstup, cíl, stop, šířka)
   function drawingHandles(s, drawing) {
     if (isPosition(drawing)) return positionHandles(s, drawing);
+    if (drawing.kind === 'sticker') return stickerHandles(s, drawing);
     if (isFrvp(drawing)) return frvpHandles(s, drawing);
     if (drawing.kind === 'rect' && drawing.points.length >= 2) return rectHandles(s, drawing);
     return drawing.points.map((point, index) => {
       const pixel = pointToPixel(s, point);
       return pixel ? { x: pixel.x, y: pixel.y, handle: { time: index, price: index } } : null;
     });
+  }
+
+  // Velikost emoji stickeru v px (options.size, jinak výchozí)
+  function stickerSize(drawing) {
+    const size = Number((drawing.options || {}).size);
+    return size > 0 ? size : drawingConfig.stickerSize.default;
+  }
+
+  // Poloviční strana rámečku stickeru v px
+  function stickerHalfBox(drawing) {
+    return stickerSize(drawing) * STICKER_BOX_RATIO;
+  }
+
+  // Úchopy stickeru jako v TradingView: 4 rohy rámečku, tažením se mění
+  // velikost emoji (střed zůstává na místě; handle.size = změna velikosti)
+  function stickerHandles(s, drawing) {
+    const center = pointToPixel(s, drawing.points[0]);
+    if (!center) return [];
+    const half = stickerHalfBox(drawing);
+    return [
+      { x: center.x - half, y: center.y - half, handle: { size: true }, cursor: 'nwse-resize' },
+      { x: center.x + half, y: center.y + half, handle: { size: true }, cursor: 'nwse-resize' },
+      { x: center.x + half, y: center.y - half, handle: { size: true }, cursor: 'nesw-resize' },
+      { x: center.x - half, y: center.y + half, handle: { size: true }, cursor: 'nesw-resize' },
+    ];
   }
 
   // Úchopy obdélníku jako v TradingView: 4 rohy (mění čas i cenu) a 4 středy
@@ -4252,7 +4488,9 @@ window.TickViewChart = (function () {
         const p0 = points[0];
         if (Math.abs(y - p0.y) <= threshold || Math.abs(x - p0.x) <= threshold) return i;
       } else if (drawing.kind === 'sticker') {
-        if (Math.hypot(x - points[0].x, y - points[0].y) <= 16) return i;
+        // Sticker: celý rámeček emoji (velikost options.size)
+        const half = stickerHalfBox(drawing);
+        if (Math.abs(x - points[0].x) <= half && Math.abs(y - points[0].y) <= half) return i;
       } else if (drawing.kind === 'channel') {
         // Obě přímky kanálu (posun = kolmá složka od třetího bodu, stejně jako
         // při kreslení) + vnitřek (klik dovnitř kanálu ho také vybere)
@@ -4304,6 +4542,7 @@ window.TickViewChart = (function () {
       startX: x,
       startY: y,
       origin: drawing ? drawing.points.map((point) => ({ time: point.time, price: point.price })) : [],
+      originOptions: drawing ? drawing.options : {},
       moved: false,
     };
   }
@@ -4329,6 +4568,19 @@ window.TickViewChart = (function () {
         price: round(point.price + dPrice),
       }));
     } else {
+      if (drag.handle.size) {
+        // Roh rámečku stickeru: velikost podle vzdálenosti kurzoru od středu
+        // (pixely kurzoru, bez přichycení na bary)
+        const center = pointToPixel(s, drawing.points[0]);
+        if (!center) return;
+        const half = Math.max(Math.abs(x - center.x), Math.abs(y - center.y));
+        const limits = drawingConfig.stickerSize;
+        const size = Math.round(Math.min(limits.max, Math.max(limits.min, half / STICKER_BOX_RATIO)));
+        drawing.options = Object.assign({}, drawing.options, { size: size });
+        drag.moved = true;
+        scheduleOverlayRedraw(s);
+        return;
+      }
       const snapped = snapPoint(s, x, y, magnet);
       if (!snapped) return;
       if (isPosition(drawing)) {
@@ -4785,6 +5037,18 @@ window.TickViewChart = (function () {
       return;
     }
     if (drawing.kind === 'brush') return;
+    if (drawing.kind === 'sticker') {
+      // Rámeček stickeru plnou čarou, úchopy v rozích (níže)
+      const center = pointToPixel(s, drawing.points[0]);
+      if (!center) return;
+      const half = stickerHalfBox(drawing);
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = HANDLE_COLOR;
+      ctx.strokeRect(center.x - half, center.y - half, 2 * half, 2 * half);
+      ctx.restore();
+    }
     // Úchopy vždy plnou čarou (i u přerušované kresby), výplň barvou pozadí grafu
     ctx.save();
     ctx.setLineDash([]);
@@ -4956,6 +5220,24 @@ window.TickViewChart = (function () {
     ctx.fill();
   }
 
+  // Emoji stickeru velikosti size px vystředěné na bodu pixel (alpha < 1 = náhled pod kurzorem)
+  function drawStickerGlyph(ctx, emoji, pixel, size, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = size + 'px ' + EMOJI_FONT_FAMILY;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText(emoji, pixel.x, pixel.y);
+    ctx.restore();
+  }
+
+  // Náhled stickeru pod kurzorem: kam se emoji zakreslí klikem
+  function drawStickerPreview(ctx, s) {
+    if (s.overlay.mode !== 'sticker' || !s.overlay.hover) return;
+    const pixel = pointToPixel(s, s.overlay.hover);
+    if (pixel) drawStickerGlyph(ctx, window.TickViewEmojiPicker.currentEmoji(), pixel, stickerSize(defaultStyle(s, 'sticker')), 0.6);
+  }
+
   // Nakreslí jednu kresbu; preview = rozepsaná kresba sledující kurzor
   function drawShape(ctx, s, drawing, paneWidth, paneHeight) {
     let points = drawing.points;
@@ -5038,12 +5320,7 @@ window.TickViewChart = (function () {
       // Emoji/sticker: velký znak na anchoru (vizuál jako v TradingView)
       const p = toPixel(points[0]);
       if (!p) return;
-      ctx.font = '26px sans-serif';
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'center';
-      ctx.fillText(drawing.text || '😀', p.x, p.y);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
+      drawStickerGlyph(ctx, drawing.text || '😀', p, stickerSize(drawing), 1);
       renderHandles(ctx, s, drawing);
       return;
     }
@@ -6035,7 +6312,9 @@ window.TickViewChart = (function () {
 
   // Režim overlaye pro výběr startu replaye (klik do grafu = čas startu)
   const REPLAY_PICK_MODE = 'replay_pick';
-  // Režimy obsluhované jen klikem (dialog textu / stickeru, výběr startu replaye);
+  // Nástroj přiblížení oblasti (tlačítko lišty; body vznikají stiskem jako u měřiče)
+  const ZOOM_IN_MODE = 'zoom_in';
+  // Režimy obsluhované jen klikem (dialog textu, sticker, výběr startu replaye);
   // ostatní nástroje kreslí už stiskem tlačítka (isPressMode)
   const CLICK_ONLY_MODES = new Set(['cursor', 'text', 'sticker', REPLAY_PICK_MODE]);
   // Barvy jako u měřiče (buy modrá, sell červená) a pozice (zisk / ztráta)
@@ -6405,7 +6684,9 @@ window.TickViewChart = (function () {
         drawLabel(ctx, s, drawing, pane.width, pane.height);
       }
       renderMeasure(ctx, s, pane.width, pane.height);
+      drawStickerPreview(ctx, s);
     }
+    drawZoomSelection(ctx, s, pane.height);
     renderMagnetMarker(ctx, s);
     ctx.restore();
     redrawPaneMarkers(s);
@@ -6578,12 +6859,10 @@ window.TickViewChart = (function () {
     setToolGroups: setToolGroups,
     setIcons: setIcons,
     setFavorites: setFavorites,
-    setFavoritesVisible: setFavoritesVisible,
     setChartStyle: setChartStyle,
     setChartType: setChartType,
     setKeepTool: setKeepTool,
     setLocked: setLocked,
-    addSticker: addSticker,
     setAlertLines: setAlertLines,
     setReplay: setReplay,
     setReplayStatic: setReplayStatic,

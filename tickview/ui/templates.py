@@ -194,7 +194,7 @@ class TemplateMenu:
             ui.menu_item("Apply defaults", on_click=self._apply_defaults).classes("tpl-item")
             ui.menu_item("Save as…", on_click=self._open_name_dialog).classes("tpl-item")
             if self._allow_default:
-                ui.menu_item("Save as default", on_click=self._save_default).classes("tpl-item")
+                ui.menu_item("Save as default", on_click=self.save_default).classes("tpl-item")
                 if has_default:
                     ui.menu_item("Reset default", on_click=self._reset_default).classes("tpl-item")
             if templates:
@@ -255,8 +255,8 @@ class TemplateMenu:
         await self.refresh()
         ui.notify(message)
 
-    async def _save_default(self) -> None:
-        # Výchozí šablona: převezmou ji nově přidané instance (indikátory, kresby)
+    async def save_default(self) -> None:
+        """Uloží hodnoty dialogu jako výchozí šablonu – převezmou ji nově přidané instance (indikátory, kresby)."""
         values = self._collect()
         if values is None:
             return

@@ -87,7 +87,6 @@ EN = {
     "Tvary": "Shapes",
     "Obdélník": "Rectangle",
     "Štětec": "Brush",
-    "Text a stickers": "Text and stickers",
     "Prognózy, objem a měření (Long / Short position, FRVP, měřič)": (
         "Forecasting, volume and measurement (Long / Short position, FRVP, measure)"
     ),
@@ -105,6 +104,8 @@ EN = {
     "Bary bodů nelze převést na čas (graf nemá data).": "The point bars cannot be converted to time (the chart has no data).",
     "Měření": "Measurement",
     "Měřič (Δcena, %, bary)": "Measure (Δprice, %, bars)",
+    "Přiblížit oblast (tažením vyberte časový úsek)": "Zoom in (drag to select a time range)",
+    "{drawing} – výchozí nastavení": "{drawing} – default settings",
     "Oblíbené nástroje: {count}.": "Favorite tools: {count}.",
     "Žádné oblíbené nástroje.": "No favorite tools.",
     "Panel oblíbených nástrojů zobrazen.": "Favorite tools panel shown.",
@@ -140,8 +141,6 @@ EN = {
     "Zobrazit / skrýt panel oblíbených nástrojů (hvězdička ve flyoutu)": (
         "Show / hide the favorite tools panel (star in the flyout)"
     ),
-    "Vyberte sticker": "Choose a sticker",
-    "Sticker {emoji} přidán a uložen.": "Sticker {emoji} added and saved.",
     # Settings kresby
     "Barva textu": "Text color",
     "Tučné": "Bold",

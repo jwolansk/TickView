@@ -27,9 +27,9 @@ grafy vykresluje open-source knihovna Lightweight Charts™ od TradingView
 - **Indikátory** – 29 vestavěných (SMA, EMA, VWAP, Bollinger, RSI, MACD, Volume,
   TPO – profily sbalit / rozložit pravým tlačítkem…), COT report a vlastní v Pythonu;
   Settings (Inputs / Style / Visibility) s živým náhledem v grafu, šablony.
-- **Kreslení** – nástroje jako v TradingView (čáry, kanály se středovou čarou, Fibonacci
-  s úrovněmi, pitchfork, obdélník, text, Long / Short position, FRVP, měřič) klikem i tažením,
-  magnet, šablony, Settings s náhledem, viditelnost podle timeframu; patří k symbolu v rozložení.
+- **Kreslení** – nástroje jako v TradingView (čáry, kanály, Fibonacci, pitchfork, obdélník,
+  štětec, text, emoji po kategoriích, Long / Short position, FRVP, měřič, přiblížení oblasti)
+  klikem i tažením, magnet, šablony, Settings s náhledem, viditelnost podle timeframu, Cmd/Ctrl+Z.
 - **Watchlist** – více seznamů, sekce, barevné vlaječky, řazení, živé ceny.
 - **Alerty** – na cenu, čáru kresby nebo signál indikátoru; Telegram, webhook,
   toast a zvuk; vyhodnocuje je server i bez otevřené stránky.

@@ -1,4 +1,5 @@
-"""Anglické překlady: JavaScript UI grafu (tickview/ui/static/lightweight_chart.js, color_picker.js).
+"""Anglické překlady: JavaScript UI grafu (tickview/ui/static/lightweight_chart.js, color_picker.js,
+emoji_picker.js).
 
 Slovník se do stránky vkládá přes tickview.i18n.js_bootstrap a JS ho čte funkcí tvTr.
 """
@@ -38,6 +39,16 @@ EN = {
     ),
     "Silný magnet – bod vždy na nejbližší O/H/L/C svíčky": "Strong magnet – the point always snaps to the nearest candle O/H/L/C",
     "Vypnout magnet": "Turn off magnet",
+    # Kategorie výběru emoji (static/emoji_picker.js)
+    "Naposledy použité": "Recently used",
+    "Smajlíci a lidé": "Smileys & people",
+    "Zvířata a příroda": "Animals & nature",
+    "Jídlo a pití": "Food & drink",
+    "Aktivity": "Activities",
+    "Cestování a místa": "Travel & places",
+    "Předměty": "Objects",
+    "Symboly": "Symbols",
+    "Vlajky": "Flags",
     "Podržením Ctrl/⌘ při kreslení magnet dočasně přepnete.": "Hold Ctrl/⌘ while drawing to toggle the magnet temporarily.",
     # Štítky v grafu a výběr barvy
     "Start replaye": "Replay start",

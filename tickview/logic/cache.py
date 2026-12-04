@@ -570,15 +570,20 @@ class KlineCache:
         drawing_id: int,
         points: list[dict],
         text: Optional[str] = None,
+        options: Optional[dict] = None,
     ) -> None:
-        """Aktualizuje body (a volitelně text) existující kresby symbolu po jejím tažení."""
+        """Aktualizuje body (a volitelně text) existující kresby symbolu po jejím tažení.
+
+        options: nové volby kresby (velikost stickeru po tažení rohu); None = beze změny.
+        """
+        # Volby bez změny: COALESCE ponechá uložené (parametr NULL)
         await self._run(
             self._execute_sync,
             """
-            UPDATE drawings SET points = ?, text = ?
+            UPDATE drawings SET points = ?, text = ?, options = COALESCE(?, options)
             WHERE id = ? AND source = ? AND symbol = ?
             """,
-            (json.dumps(points), text, drawing_id, source, symbol),
+            (json.dumps(points), text, None if options is None else json.dumps(options), drawing_id, source, symbol),
         )
 
     async def update_drawing_style(
