@@ -2,6 +2,12 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.9.0
+
+- Skupina Text v liště nabízí anotace jako v TradingView: poznámku, cenovou
+  poznámku, špendlík (text po najetí myší), tabulku, bublinu s odkazem, komentář,
+  cenový štítek, rozcestník a vlaječku; text se píše přímo v grafu.
+
 ## 0.8.1
 
 - Větší výběr emoji i emoji v něm.

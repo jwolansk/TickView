@@ -86,6 +86,19 @@ EN = {
     "Štětce": "Brushes",
     "Tvary": "Shapes",
     "Obdélník": "Rectangle",
+    # Text a anotace (skupina Text lišty kreslení)
+    "Text a anotace": "Text and annotations",
+    "Poznámka": "Note",
+    "Cenová poznámka": "Price note",
+    "Špendlík (text se ukáže po najetí myší)": "Pin (text shows on hover)",
+    "Špendlík": "Pin",
+    "Tabulka (řádky Enterem, sloupce znakem |)": "Table (rows with Enter, columns with |)",
+    "Tabulka": "Table",
+    "Bublina s odkazem": "Callout",
+    "Komentář": "Comment",
+    "Cenový štítek": "Price label",
+    "Rozcestník": "Signpost",
+    "Vlaječka": "Flag mark",
     "Štětec": "Brush",
     "Prognózy, objem a měření (Long / Short position, FRVP, měřič)": (
         "Forecasting, volume and measurement (Long / Short position, FRVP, measure)"

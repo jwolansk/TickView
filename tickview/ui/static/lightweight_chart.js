@@ -99,8 +99,8 @@ window.TickViewChart = (function () {
   // Konfigurace kreslení z Pythonu (setDrawingConfig): druhy se stylem
   // a s popiskem, šířky a styly čar s popisky, šablony {druh: {název: styl}}
   let drawingConfig = {
-    kinds: [], lineKinds: [], labelKinds: [], widths: [], lineStyles: [], templates: {},
-    stickerSize: { default: 48, min: 16, max: 320 },
+    kinds: [], lineKinds: [], labelKinds: [], textKinds: ['text'], optionalTextKinds: [], widths: [], lineStyles: [],
+    templates: {}, stickerSize: { default: 48, min: 16, max: 320 },
   };
   // Šablona zvolená u nástroje pro nové objekty {druh: název} (bez položky =
   // výchozí šablona typu)
@@ -1033,10 +1033,18 @@ window.TickViewChart = (function () {
         returnToCursor(s);
         return;
       }
-      if (s.overlay.mode === 'text') {
-        // Text: na místě kliku se otevře editor, text se píše přímo v grafu
-        openTextEditor(s, point);
+      if (isTextKind(s.overlay.mode)) {
+        // Text a anotace: na místě kliku se otevře editor a text se píše přímo
+        // v grafu; cenové štítky a vlaječka text mít nemusí – vloží se hned
+        const kind = s.overlay.mode;
         returnToCursor(s);
+        if (drawingConfig.optionalTextKinds.includes(kind)) {
+          queueNewDrawing(s, { kind: kind, points: [{ time: point.time, price: point.price }] });
+          s.overlay.selected = s.overlay.drawings.length - 1;
+          redrawOverlay(s);
+        } else {
+          openTextEditor(s, point, kind);
+        }
         return;
       }
       if (s.overlay.mode === REPLAY_PICK_MODE) {
@@ -2396,6 +2404,8 @@ window.TickViewChart = (function () {
       kinds: list(data.kinds),
       lineKinds: list(data.lineKinds),
       labelKinds: list(data.labelKinds),
+      textKinds: list(data.textKinds),
+      optionalTextKinds: list(data.optionalTextKinds),
       widths: list(data.widths),
       lineStyles: list(data.lineStyles),
       templates: data.templates && typeof data.templates === 'object' ? data.templates : {},
@@ -2554,7 +2564,7 @@ window.TickViewChart = (function () {
       barButton(bar, toolIcon('templates'), 'Templates', (button) => showMenuBelow(button, drawingTemplateItems(s, drawing, true)));
     }
     // Barva kresby: u čar barva čáry, u textu barva textu
-    if (hasLine || kind === 'text') {
+    if (hasLine || isTextKind(kind)) {
       barButton(bar, colorIcon(hasLine ? 'pencil' : 'text', drawing.color), hasLine ? 'Line color' : 'Text color', (button) =>
         pickDrawingColor(s, drawing, button, () => drawing.color, (color) => { drawing.color = color; })
       );
@@ -4077,35 +4087,40 @@ window.TickViewChart = (function () {
   }
 
   // Psaní textu přímo v grafu (jako v TradingView): editor leží přesně tam,
-  // kde se text vykreslí (levý horní roh v bodu kliku), s písmem a barvou
-  // výchozího stylu textu (šablona zvolená u nástroje). Klik mimo editor,
-  // Cmd/Ctrl+Enter nebo Escape text vloží jako kresbu; prázdný se zahodí.
-  // Enter přidá nový řádek.
-  function openTextEditor(s, point) {
+  // kde se text kresby kind vykreslí (u textu levý horní roh v bodu kliku,
+  // u anotací box nad bodem), s písmem, barvou a pozadím výchozího stylu
+  // (šablona zvolená u nástroje); tabulka se píše jako surový text. Klik mimo
+  // editor, Cmd/Ctrl+Enter nebo Escape text vloží jako kresbu; prázdný se
+  // zahodí. Enter přidá nový řádek.
+  function openTextEditor(s, point, kind) {
     const pixel = pointToPixel(s, point);
     if (!pixel) return;
-    const style = defaultStyle(s, 'text');
-    const draft = { kind: 'text', text: '', color: style.color, options: style.options };
-    const box = textLayout(s, draft, pixel);
+    const style = defaultStyle(s, kind);
+    // Tabulka se v editoru píše jako surový text – rozvržení jako u textu
+    const draft = { kind: kind === 'table' ? 'text' : kind, text: '', color: style.color, options: style.options, points: [point] };
+    const box = annotationGeometry(s, draft, pixel).box;
     const pane = getPaneGeometry(s);
     const editor = el('textarea', 'chart-text-editor');
     editor.spellcheck = false;
-    // Poloha, písmo a barva odpovídají vykreslenému textu (drawText)
+    // Písmo, barva a pozadí odpovídají vykreslenému textu (drawAnnotation)
     Object.assign(editor.style, {
-      left: pane.offsetX + box.x + 'px',
-      top: pane.offsetY + box.y + 'px',
       padding: box.pad + 'px',
       font: textFont(draft),
       lineHeight: box.lineHeight + 'px',
       color: draft.color,
+      background: draft.options.background ? draft.options.backgroundColor : '',
       whiteSpace: draft.options.wrap ? 'pre-wrap' : 'pre',
     });
-    // Velikost editoru roste s textem stejně jako vykreslený text (textLayout,
-    // i se zalomením); rezerva vpravo pro kurzor
+    // Poloha a velikost editoru se mění s textem stejně jako vykreslený text
+    // (box nad bodem roste nahoru, i se zalomením); rezerva vpravo pro kurzor
     const fit = () => {
-      const layout = textLayout(s, Object.assign({}, draft, { text: editor.value || ' ' }), pixel);
-      editor.style.width = Math.ceil(layout.w) + 8 + 'px';
-      editor.style.height = layout.h + 'px';
+      const layout = annotationGeometry(s, Object.assign({}, draft, { text: editor.value || ' ' }), pixel).box;
+      Object.assign(editor.style, {
+        left: pane.offsetX + layout.x + 'px',
+        top: pane.offsetY + layout.y + 'px',
+        width: Math.ceil(layout.w) + 8 + 'px',
+        height: layout.h + 'px',
+      });
     };
     let done = false;
     const finish = () => {
@@ -4114,7 +4129,7 @@ window.TickViewChart = (function () {
       const text = editor.value.replace(/\s+$/, '');
       editor.remove();
       if (!text.trim()) return;
-      queueNewDrawing(s, { kind: 'text', points: [point], text: text });
+      queueNewDrawing(s, { kind: kind, points: [point], text: text });
       s.overlay.selected = s.overlay.drawings.length - 1;
       redrawOverlay(s);
     };
@@ -4202,7 +4217,7 @@ window.TickViewChart = (function () {
   // a měřič (jednoklikové nástroje, text, sticker a výběr replaye zůstávají na kliku)
   function isPressMode(s) {
     const mode = s.overlay.mode;
-    return !!mode && !CLICK_ONLY_MODES.has(mode) && DRAWING_CLICKS[mode] !== 1;
+    return !!mode && !CLICK_ONLY_MODES.has(mode) && !isTextKind(mode) && DRAWING_CLICKS[mode] !== 1;
   }
 
   // Je rozepsaný právě první bod kresby / měřiče (čeká se na druhý)?
@@ -4544,10 +4559,10 @@ window.TickViewChart = (function () {
         if (Math.abs(y - points[0].y) <= threshold) return i;
       } else if (drawing.kind === 'vline') {
         if (Math.abs(x - points[0].x) <= threshold) return i;
-      } else if (drawing.kind === 'text') {
-        // Celý obdélník textu (text se kreslí vpravo nad kotevním bodem)
-        const box = textLayout(s, drawing, points[0]);
-        if (x >= box.x - 3 && x <= box.x + box.w + 3 && y >= box.y - 3 && y <= box.y + box.h + 3) return i;
+      } else if (isTextKind(drawing.kind)) {
+        // Text a anotace: obdélník textu, značka (špendlík, vlaječka) a kotevní bod
+        const bounds = annotationGeometry(s, drawing, points[0]).bounds;
+        if (bounds.some((b) => x >= b.x - 3 && x <= b.x + b.w + 3 && y >= b.y - 3 && y <= b.y + b.h + 3)) return i;
       } else if (drawing.kind === 'rect') {
         // Okraje i vnitřek obdélníku (klik dovnitř táhne celou kresbu jako
         // v TradingView); prodloužená strana sahá až k okraji grafu
@@ -5030,6 +5045,11 @@ window.TickViewChart = (function () {
     return Number((drawing.options || {}).fontSize) || TEXT_SIZE;
   }
 
+  // Výška řádku textu (i řádku tabulky bez vnitřního okraje) podle velikosti písma
+  function textLineHeight(drawing) {
+    return Math.round(textSize(drawing) * 1.3);
+  }
+
   // Řádky textu: konce řádků z dialogu, se zapnutým zalomením navíc po slovech
   // do šířky TEXT_WRAP_WIDTH (příliš dlouhé slovo zůstane na řádku samo)
   function textLines(ctx, drawing) {
@@ -5063,7 +5083,7 @@ window.TickViewChart = (function () {
     const lines = textLines(ctx, drawing);
     const width = Math.max(...lines.map((line) => ctx.measureText(line).width));
     ctx.restore();
-    const lineHeight = Math.round(textSize(drawing) * 1.3);
+    const lineHeight = textLineHeight(drawing);
     const pad = options.background || options.border ? 6 : 2;
     return {
       x: pixel.x,
@@ -5076,27 +5096,311 @@ window.TickViewChart = (function () {
     };
   }
 
-  // Nakreslí text: volitelné pozadí a rámeček, pak řádky textu
-  function drawText(ctx, s, drawing, pixel) {
+  // ---------- Text a anotace (poznámka, bublina, špendlík, tabulka…) ----------
+
+  // Je druh kresby text nebo anotace (psaní v grafu, záložka Text v Settings)?
+  function isTextKind(kind) {
+    return drawingConfig.textKinds.includes(kind);
+  }
+
+  // Rozměry anotací v px: stopka poznámky a rozcestníku, odstup bubliny
+  // a štítku od bodu, špendlík (výška, poloměr hlavy), vlaječka, kotevní bod,
+  // vnitřní okraj buňky tabulky a zaoblení rohů
+  const ANNOTATION = {
+    noteStem: 22, signpostStem: 40, calloutGap: 30, labelGap: 10, pinHeight: 26, pinRadius: 9,
+    flagHeight: 24, flagWidth: 18, anchor: 3, cellPad: 6, radius: 4,
+  };
+  // Záložní barvy textu, pozadí a rámečku (jako DEFAULT_* v logic/styles.py)
+  const TEXT_COLORS = { text: '#2962ff', background: 'rgba(41, 98, 255, 0.25)', border: '#787b86' };
+
+  // Text zobrazený v anotaci: cenové štítky začínají cenou bodu (pod ní
+  // volitelný text), ostatní ukazují text kresby
+  function annotationText(s, drawing) {
+    if (drawing.kind === 'price_note' || drawing.kind === 'price_label') {
+      const price = formatInstrumentPrice(s, drawing.points[0].price);
+      return drawing.text ? price + '\n' + drawing.text : price;
+    }
+    return drawing.text || '';
+  }
+
+  // Barva tvaru anotace (stopka, kotevní bod, špendlík): pozadí, jinak rámeček, jinak barva textu
+  function annotationColor(drawing) {
     const options = drawing.options || {};
-    const box = textLayout(s, drawing, pixel);
+    if (options.background) return options.backgroundColor || TEXT_COLORS.text;
+    if (options.border) return options.borderColor || TEXT_COLORS.border;
+    return drawing.color || TEXT_COLORS.text;
+  }
+
+  // Rozvržení tabulky (levý horní roh v pixel): řádky textu jsou řádky
+  // tabulky, znak | odděluje sloupce; šířka sloupce podle nejširší buňky
+  function tableLayout(s, drawing, pixel) {
+    const ctx = s.overlay.ctx;
+    const rows = String(drawing.text || 'Text').split('\n').map((line) => line.split('|').map((cell) => cell.trim()));
+    const columns = Math.max(...rows.map((row) => row.length));
     ctx.save();
-    ctx.setLineDash([]);
-    if (options.background) {
-      ctx.fillStyle = options.backgroundColor || 'rgba(41, 98, 255, 0.25)';
-      ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.font = textFont(drawing);
+    const widths = [];
+    for (let column = 0; column < columns; column++) {
+      const widest = Math.max(...rows.map((row) => ctx.measureText(row[column] || '').width));
+      widths.push(Math.ceil(widest) + 2 * ANNOTATION.cellPad);
     }
+    ctx.restore();
+    const rowHeight = textLineHeight(drawing) + ANNOTATION.cellPad;
+    return {
+      x: pixel.x,
+      y: pixel.y,
+      w: widths.reduce((sum, width) => sum + width, 0),
+      h: rows.length * rowHeight,
+      rows: rows,
+      widths: widths,
+      rowHeight: rowHeight,
+    };
+  }
+
+  // Zaoblený obdélník boxu jako Path2D
+  function roundBoxPath(box, radius) {
+    const path = new Path2D();
+    path.roundRect(box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1, radius);
+    return path;
+  }
+
+  // Trojúhelník (ocásek bubliny) jako Path2D; body se seřadí po směru
+  // hodin jako obdélník, aby se při vyplnění sjednocení nevyrušily
+  function trianglePath(a, b, c) {
+    const clockwise = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0;
+    const [second, third] = clockwise ? [b, c] : [c, b];
+    const path = new Path2D();
+    path.moveTo(a.x, a.y);
+    path.lineTo(second.x, second.y);
+    path.lineTo(third.x, third.y);
+    path.closePath();
+    return path;
+  }
+
+  // Je text špendlíku vidět? Jako v TradingView jen pod kurzorem nebo u označeného
+  function pinBubbleVisible(s, drawing) {
+    return s.overlay.hovered === drawing || s.overlay.drawings[s.overlay.selected] === drawing;
+  }
+
+  // Geometrie textové kresby v pixelech plátna podle druhu (p = kotevní bod):
+  //   box    – obdélník textu (textLayout, u tabulky tableLayout; null = bez textu)
+  //   parts  – tvary pozadí textu (Path2D; rámeček je obrys jejich sjednocení)
+  //   stem   – stopka [od, do], anchor – kotevní bod, pin / flag – značka
+  //   hidden – text se nekreslí (špendlík mimo kurzor)
+  //   anchored – anotace s kotevním bodem mimo text (úchop v bodě); text
+  //              a tabulka leží levým horním rohem v bodu a táhnou se celé
+  //   bounds – obdélníky pro výběr kresby myší
+  function annotationGeometry(s, drawing, p) {
+    const kind = drawing.kind;
+    const text = annotationText(s, drawing);
+    const shown = Object.assign({}, drawing, { text: text });
+    const origin = { x: 0, y: 0 };
+    // Rozměr textu se spočítá v počátku a box se pak umístí podle druhu
+    const box = kind === 'flag' && !text ? null
+      : kind === 'table' ? tableLayout(s, shown, origin) : textLayout(s, shown, origin);
+    const geometry = {
+      box: box, parts: [], stem: null, anchor: null, pin: null, flag: null, hidden: false, anchored: true, bounds: [],
+    };
+    const place = (x, y) => {
+      box.x = Math.round(x);
+      box.y = Math.round(y);
+    };
+    const bottom = () => box.y + box.h - 1;
+    if (kind === 'note' || kind === 'price_note' || kind === 'signpost') {
+      // Poznámka a rozcestník: box vystředěný nad bodem na stopce; rozcestník
+      // má delší stopku a box ve tvaru pilulky
+      const signpost = kind === 'signpost';
+      place(p.x - box.w / 2, p.y - (signpost ? ANNOTATION.signpostStem : ANNOTATION.noteStem) - box.h);
+      geometry.stem = [p, { x: p.x, y: box.y + box.h }];
+      geometry.anchor = p;
+      geometry.parts.push(roundBoxPath(box, signpost ? box.h / 2 : ANNOTATION.radius));
+    } else if (kind === 'callout' || kind === 'comment') {
+      // Bublina vpravo nad bodem s ocáskem k bodu; komentář je pilulka těsně nad bodem
+      const comment = kind === 'comment';
+      const radius = comment ? Math.min(box.h / 2, 14) : ANNOTATION.radius;
+      place(comment ? p.x - 4 : p.x + 8, p.y - (comment ? ANNOTATION.labelGap : ANNOTATION.calloutGap) - box.h);
+      const start = box.x + Math.min(comment ? radius : 10, box.w / 3);
+      geometry.parts.push(
+        roundBoxPath(box, radius),
+        trianglePath({ x: start, y: bottom() }, { x: start + Math.min(12, box.w / 3), y: bottom() }, p)
+      );
+    } else if (kind === 'price_label') {
+      // Cenový štítek vpravo nad bodem, ocásek z levého dolního rohu do bodu
+      place(p.x + ANNOTATION.labelGap, p.y - ANNOTATION.labelGap - box.h);
+      geometry.parts.push(
+        roundBoxPath(box, 3),
+        trianglePath({ x: box.x + 1, y: bottom() - 9 }, { x: box.x + 10, y: bottom() }, p)
+      );
+    } else if (kind === 'pin') {
+      // Špendlík hrotem v bodu, text v bublině nad ním (jen pod kurzorem)
+      const radius = ANNOTATION.pinRadius;
+      geometry.pin = { tip: p, cx: p.x, cy: p.y - ANNOTATION.pinHeight + radius, r: radius };
+      geometry.bounds.push({ x: p.x - radius, y: p.y - ANNOTATION.pinHeight, w: 2 * radius, h: ANNOTATION.pinHeight });
+      place(p.x - box.w / 2, p.y - ANNOTATION.pinHeight - 8 - box.h);
+      geometry.parts.push(
+        roundBoxPath(box, ANNOTATION.radius),
+        trianglePath({ x: p.x - 6, y: bottom() }, { x: p.x + 6, y: bottom() }, { x: p.x, y: bottom() + 7 })
+      );
+      geometry.hidden = !pinBubbleVisible(s, drawing);
+    } else if (kind === 'flag') {
+      // Vlaječka žerdí v bodu, volitelný text vpravo od ní
+      geometry.flag = p;
+      geometry.bounds.push({ x: p.x - 2, y: p.y - ANNOTATION.flagHeight, w: ANNOTATION.flagWidth + 2, h: ANNOTATION.flagHeight });
+      if (box) {
+        place(p.x + ANNOTATION.flagWidth + 6, p.y - ANNOTATION.flagHeight);
+        geometry.parts.push(roundBoxPath(box, 0));
+      }
+    } else {
+      // Text a tabulka: levý horní roh v bodu
+      place(p.x, p.y);
+      geometry.parts.push(roundBoxPath(box, 0));
+      geometry.anchored = false;
+    }
+    if (box && !geometry.hidden) geometry.bounds.push(box);
+    // Kotevní bod anotací (konec stopky, hrot ocásku) se dá chytit i mimo text
+    if (geometry.anchored) geometry.bounds.push({ x: p.x - 5, y: p.y - 5, w: 10, h: 10 });
+    return geometry;
+  }
+
+  // Obrys sjednocení tvarů (bublina s ocáskem): každý tvar se obtáhne jen
+  // mimo ostatní tvary, takže švy uvnitř nejsou vidět
+  function strokeOutline(ctx, parts) {
+    parts.forEach((part, index) => {
+      ctx.save();
+      if (parts.length > 1) {
+        // Ořez = celá plocha bez ostatních tvarů (sudo-liché pravidlo)
+        const clip = new Path2D();
+        clip.rect(-1e5, -1e5, 2e5, 2e5);
+        parts.forEach((other, k) => {
+          if (k !== index) clip.addPath(other);
+        });
+        ctx.clip(clip, 'evenodd');
+      }
+      ctx.stroke(part);
+      ctx.restore();
+    });
+  }
+
+  // Špendlík: kapka s hrotem v bodu a otvorem v hlavě (barvou pozadí grafu)
+  function drawPinGlyph(ctx, s, pin, color) {
+    const { tip, cx, cy, r } = pin;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.y);
+    ctx.bezierCurveTo(tip.x - r * 0.3, tip.y - r * 0.8, cx - r, cy + r * 0.9, cx - r, cy);
+    ctx.arc(cx, cy, r, Math.PI, 0);
+    ctx.bezierCurveTo(cx + r, cy + r * 0.9, tip.x + r * 0.3, tip.y - r * 0.8, tip.x, tip.y);
+    ctx.fill();
+    ctx.fillStyle = THEMES[s.themeName].layout.background.color;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.38, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+
+  // Vlaječka: žerď z bodu nahoru a praporek s výřezem vpravo
+  function drawFlagGlyph(ctx, p, color) {
+    const top = p.y - ANNOTATION.flagHeight;
+    const height = ANNOTATION.flagHeight * 0.55;
+    const right = p.x + ANNOTATION.flagWidth;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x, top);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(p.x, top);
+    ctx.lineTo(right, top);
+    ctx.lineTo(right - 5, top + height / 2);
+    ctx.lineTo(right, top + height);
+    ctx.lineTo(p.x, top + height);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Buňky tabulky: vnitřní mřížka barvou rámečku (vnější obrys kreslí rámeček) a text
+  function drawTableCells(ctx, drawing, box) {
+    const options = drawing.options || {};
     if (options.border) {
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = options.borderColor || '#787b86';
-      ctx.strokeRect(box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1);
+      ctx.strokeStyle = options.borderColor || TEXT_COLORS.border;
+      ctx.beginPath();
+      let x = box.x;
+      for (const width of box.widths.slice(0, -1)) {
+        x += width;
+        ctx.moveTo(Math.round(x) + 0.5, box.y);
+        ctx.lineTo(Math.round(x) + 0.5, box.y + box.h);
+      }
+      for (let row = 1; row < box.rows.length; row++) {
+        const y = Math.round(box.y + row * box.rowHeight) + 0.5;
+        ctx.moveTo(box.x, y);
+        ctx.lineTo(box.x + box.w, y);
+      }
+      ctx.stroke();
     }
-    ctx.fillStyle = drawing.color || '#2962ff';
+    ctx.fillStyle = drawing.color || TEXT_COLORS.text;
     ctx.font = textFont(drawing);
     ctx.textBaseline = 'middle';
-    box.lines.forEach((line, index) => {
-      ctx.fillText(line, box.x + box.pad, box.y + box.pad + box.lineHeight * (index + 0.5));
+    box.rows.forEach((row, rowIndex) => {
+      let x = box.x;
+      box.widths.forEach((width, column) => {
+        ctx.fillText(row[column] || '', x + ANNOTATION.cellPad, box.y + box.rowHeight * (rowIndex + 0.5));
+        x += width;
+      });
     });
+  }
+
+  // Nakreslí text nebo anotaci: stopku, kotevní bod a značku (špendlík,
+  // vlaječka), pak pozadí a rámeček textu a řádky textu (u tabulky buňky)
+  function drawAnnotation(ctx, s, drawing, pixel) {
+    const options = drawing.options || {};
+    const geometry = annotationGeometry(s, drawing, pixel);
+    const shapeColor = annotationColor(drawing);
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1;
+    if (geometry.stem) {
+      const [from, to] = geometry.stem;
+      ctx.strokeStyle = shapeColor;
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+    }
+    if (geometry.anchor) {
+      ctx.fillStyle = shapeColor;
+      ctx.beginPath();
+      ctx.arc(geometry.anchor.x, geometry.anchor.y, ANNOTATION.anchor, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    if (geometry.pin) drawPinGlyph(ctx, s, geometry.pin, shapeColor);
+    if (geometry.flag) drawFlagGlyph(ctx, geometry.flag, drawing.color || TEXT_COLORS.text);
+    const box = geometry.box;
+    if (box && !geometry.hidden) {
+      // Vlaječka mohla změnit šířku čáry
+      ctx.lineWidth = 1;
+      if (options.background) {
+        // Sjednocení tvarů jednou výplní (průhledné pozadí se v překryvu nezdvojí)
+        const shape = new Path2D();
+        geometry.parts.forEach((part) => shape.addPath(part));
+        ctx.fillStyle = options.backgroundColor || TEXT_COLORS.background;
+        ctx.fill(shape);
+      }
+      if (options.border) {
+        ctx.strokeStyle = options.borderColor || TEXT_COLORS.border;
+        strokeOutline(ctx, geometry.parts);
+      }
+      if (box.rows) {
+        drawTableCells(ctx, drawing, box);
+      } else {
+        ctx.fillStyle = drawing.color || TEXT_COLORS.text;
+        ctx.font = textFont(drawing);
+        ctx.textBaseline = 'middle';
+        box.lines.forEach((line, index) => {
+          ctx.fillText(line, box.x + box.pad, box.y + box.pad + box.lineHeight * (index + 0.5));
+        });
+      }
+    }
     ctx.restore();
   }
 
@@ -5117,17 +5421,21 @@ window.TickViewChart = (function () {
   function renderHandles(ctx, s, drawing) {
     const selected = s.overlay.selected === s.overlay.drawings.indexOf(drawing);
     if (!selected && s.overlay.hovered !== drawing) return;
-    if (drawing.kind === 'text') {
+    if (isTextKind(drawing.kind)) {
+      // Text a anotace: přerušovaný rámeček kolem textu; text a tabulka se
+      // táhnou za celý obdélník, anotace mají navíc úchop v kotevním bodě
       const pixel = pointToPixel(s, drawing.points[0]);
       if (!pixel) return;
-      const box = textLayout(s, drawing, pixel);
-      ctx.save();
-      ctx.setLineDash([3, 3]);
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = drawing.color || '#2962ff';
-      ctx.strokeRect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
-      ctx.restore();
-      return;
+      const { box, anchored } = annotationGeometry(s, drawing, pixel);
+      if (box) {
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = anchored ? HANDLE_COLOR : annotationColor(drawing);
+        ctx.strokeRect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
+        ctx.restore();
+      }
+      if (!anchored) return;
     }
     if (drawing.kind === 'brush') return;
     if (drawing.kind === 'sticker') {
@@ -5383,10 +5691,10 @@ window.TickViewChart = (function () {
       renderHandles(ctx, s, drawing);
       return;
     }
-    if (drawing.kind === 'text') {
+    if (isTextKind(drawing.kind)) {
       const p = toPixel(points[0]);
       if (!p) return;
-      drawText(ctx, s, drawing, p);
+      drawAnnotation(ctx, s, drawing, p);
       renderHandles(ctx, s, drawing);
       return;
     }
@@ -6412,9 +6720,9 @@ window.TickViewChart = (function () {
   const REPLAY_PICK_MODE = 'replay_pick';
   // Nástroj přiblížení oblasti (tlačítko lišty; body vznikají stiskem jako u měřiče)
   const ZOOM_IN_MODE = 'zoom_in';
-  // Režimy obsluhované jen klikem (dialog textu, sticker, výběr startu replaye);
-  // ostatní nástroje kreslí už stiskem tlačítka (isPressMode)
-  const CLICK_ONLY_MODES = new Set(['cursor', 'text', 'sticker', REPLAY_PICK_MODE]);
+  // Režimy obsluhované jen klikem (sticker, výběr startu replaye; text
+  // a anotace podle isTextKind); ostatní nástroje kreslí už stiskem tlačítka (isPressMode)
+  const CLICK_ONLY_MODES = new Set(['cursor', 'sticker', REPLAY_PICK_MODE]);
   // Barvy jako u měřiče (buy modrá, sell červená) a pozice (zisk / ztráta)
   const REPLAY_BUY = MEASURE_UP;
   const REPLAY_SELL = MEASURE_DOWN;

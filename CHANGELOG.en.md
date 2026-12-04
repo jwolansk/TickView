@@ -2,6 +2,12 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.9.0
+
+- The Text group in the toolbar offers annotations as in TradingView: note, price
+  note, pin (text on hover), table, callout, comment, price label, signpost and
+  flag mark; text is typed right in the chart.
+
 ## 0.8.1
 
 - Bigger emoji picker and bigger emoji in it.

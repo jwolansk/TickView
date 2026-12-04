@@ -128,22 +128,44 @@ LABEL_H_ALIGNS = {"left": "Left", "center": "Center", "right": "Right"}
 # Výchozí barvy pozadí a rámečku textové kresby (zapínají se v dialogu)
 DEFAULT_TEXT_BACKGROUND = "rgba(41, 98, 255, 0.25)"
 DEFAULT_TEXT_BORDER = "#787b86"
+# Textové kresby (Text a anotace jako v TradingView): sdílí vzhled textu
+# (písmo, pozadí, rámeček, zalomení) i záložku Text v Settings, liší se tvarem
+# kolem textu (bublina, štítek, špendlík, rozcestník, vlaječka, tabulka)
+TEXT_KINDS = (
+    "text", "note", "price_note", "pin", "table", "callout", "comment", "price_label", "signpost", "flag",
+)
+# Anotace, které text mít nemusí: cenové štítky ukazují cenu bodu, vlaječka je značka
+OPTIONAL_TEXT_KINDS = ("price_note", "price_label", "flag")
+# Textové kresby, které bez textu nedávají smysl (prázdný text se neuloží)
+REQUIRED_TEXT_KINDS = tuple(kind for kind in TEXT_KINDS if kind not in OPTIONAL_TEXT_KINDS)
+# Výchozí vzhled anotací odlišný od prostého textu (jako v TradingView): bílý
+# text na plném pozadí barvy kresby, tabulka s průhledným pozadím a mřížkou;
+# klíč "color" je barva textu, ostatní jsou volby normalize_text_options
+_BOXED_TEXT_DEFAULTS = {"color": "#ffffff", "background": True, "backgroundColor": DEFAULT_DRAWING_COLOR}
+TEXT_KIND_DEFAULTS = {
+    **{kind: _BOXED_TEXT_DEFAULTS for kind in ("note", "price_note", "pin", "callout", "comment", "price_label", "signpost")},
+    "table": {"background": True, "border": True},
+}
 
 
-def normalize_text_options(options) -> dict:
+def normalize_text_options(options, kind: str = "text") -> dict:
     """Vzhled textové kresby: tučné, kurzíva, pozadí, rámeček a zalomení řádků.
 
     Parametry:
         options: {"bold", "italic", "background", "backgroundColor", "border",
             "borderColor", "wrap"} – může být neúplný.
+        kind: druh textové kresby – chybějící pozadí a rámeček doplní výchozí
+            vzhledem druhu (TEXT_KIND_DEFAULTS).
     """
     source = options if isinstance(options, dict) else {}
+    defaults = TEXT_KIND_DEFAULTS.get(kind, {})
     return {
         "bold": bool(source.get("bold")),
         "italic": bool(source.get("italic")),
-        "background": bool(source.get("background")),
-        "backgroundColor": normalize_color(source.get("backgroundColor")) or DEFAULT_TEXT_BACKGROUND,
-        "border": bool(source.get("border")),
+        "background": bool(source.get("background", defaults.get("background"))),
+        "backgroundColor": normalize_color(source.get("backgroundColor"))
+        or defaults.get("backgroundColor", DEFAULT_TEXT_BACKGROUND),
+        "border": bool(source.get("border", defaults.get("border"))),
         "borderColor": normalize_color(source.get("borderColor")) or DEFAULT_TEXT_BORDER,
         "wrap": bool(source.get("wrap")),
     }
@@ -664,8 +686,10 @@ def normalize_drawing_style(values, kind: str | None = None) -> dict:
     line_style = options.get("lineStyle")
     # Fibonacci: barva a styl patří trendové čáře – výchozí šedá přerušovaná jako v TradingView
     is_fib = kind in FIB_KINDS
+    # Výchozí barva: Fibonacci šedá trendová čára, anotace bílý text na pozadí
+    default_color = FIB_TREND_COLOR if is_fib else TEXT_KIND_DEFAULTS.get(kind, {}).get("color", DEFAULT_DRAWING_COLOR)
     style = {
-        "color": normalize_color(source.get("color")) or (FIB_TREND_COLOR if is_fib else DEFAULT_DRAWING_COLOR),
+        "color": normalize_color(source.get("color")) or default_color,
         "options": {
             "width": width if width in DRAWING_LINE_WIDTHS else DEFAULT_LINE_WIDTH,
             "lineStyle": line_style if line_style in DRAWING_LINE_STYLES else ("dashed" if is_fib else "solid"),
@@ -675,8 +699,8 @@ def normalize_drawing_style(values, kind: str | None = None) -> dict:
     }
     if kind in POSITION_KINDS:
         style["options"].update(normalize_position_options(options))
-    if kind == "text":
-        style["options"].update(normalize_text_options(options))
+    if kind in TEXT_KINDS:
+        style["options"].update(normalize_text_options(options, kind))
     if kind in LABEL_KINDS:
         style["options"].update(normalize_label_options(options, style["color"]))
     # Sticker: velikost emoji (rohy rámečku v grafu)

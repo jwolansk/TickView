@@ -152,7 +152,7 @@ class LightweightChart(ui.element):
     def set_drawing_config(self, config: dict) -> None:
         """Konfigurace kreslení: druhy se stylem a s popiskem, šířky a styly čar a šablony.
 
-        {"kinds", "labelKinds", "widths": [[šířka, popisek]], "lineStyles":
+        {"kinds", "labelKinds", "textKinds", "optionalTextKinds", "widths": [[šířka, popisek]], "lineStyles":
         [[styl, popisek]], "templates": {druh: {název: styl}}} – lišta vybrané
         kresby, podmenu Template v pravém kliku a výběr šablony u aktivního nástroje.
         """

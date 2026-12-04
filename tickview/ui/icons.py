@@ -55,6 +55,22 @@ _ICON_PATHS: dict[str, str] = {
              '<path d="M18 6l2 2 4-4"/>',
     # Text a sticker
     "text": '<path d="M8 7h12M14 7v15M11 22h6"/>',
+    # Anotace (skupina Text jako v TradingView): poznámka a cenová poznámka
+    # (rámeček se stopkou a kotevním bodem), špendlík, tabulka, bublina
+    # s odkazem, komentář, cenový štítek, rozcestník a vlaječka
+    "note": '<rect x="6" y="4" width="16" height="12" rx="1"/><path d="M10.5 7.5h7M14 7.5v6M14 16v4.2"/>'
+            '<circle cx="14" cy="22" r="1.8"/>',
+    "price_note": '<rect x="6" y="4" width="16" height="12" rx="1"/><path d="M14 16v4.2"/><circle cx="14" cy="22" r="1.8"/>'
+                  '<path d="M16.2 7.6c-.4-.6-1.2-1-2.2-1-1.2 0-2 .6-2 1.5 0 2 4.4 1.2 4.4 3.3 0 .9-.9 1.6-2.3 1.6'
+                  '-1 0-1.8-.4-2.2-1.1M14 5.6v1M14 13v1"/>',
+    "pin": '<path d="M14 24s-7-7.2-7-12.5a7 7 0 0 1 14 0C21 16.8 14 24 14 24z"/><circle cx="14" cy="11.5" r="2.6"/>',
+    "table": '<rect x="4.5" y="6" width="19" height="16" rx="1"/><path d="M4.5 11h19M4.5 16.5h19M11 6v16"/>',
+    "callout": '<path d="M5 5h18v13H11l-5 5v-5H5z"/>',
+    "comment": '<path d="M10 6h8a6 6 0 0 1 0 12h-8a6 6 0 0 1-6-6 6 6 0 0 1 6-6z"/>',
+    "price_label": '<path d="M9 5h14v12H13l-4 4z"/><circle cx="7.5" cy="22.5" r="1.8"/>',
+    "signpost": '<circle cx="14" cy="11" r="7"/><path d="M14 18v6"/>'
+                '<path d="M14 7.4l1.1 2.3 2.5.3-1.8 1.7.4 2.5-2.2-1.2-2.2 1.2.4-2.5-1.8-1.7 2.5-.3z"/>',
+    "flag": '<path d="M7 24V5h15l-3.5 5 3.5 5H7"/>',
     "sticker": '<circle cx="14" cy="14" r="9"/><path d="M10.5 16.5c2 2.6 5 2.6 7 0"/>'
                '<circle cx="11" cy="11.5" r=".6" fill="currentColor"/><circle cx="17" cy="11.5" r=".6" fill="currentColor"/>',
     # Kategorie výběru emoji: naposledy použité (hodiny), smajlíci a lidé mají

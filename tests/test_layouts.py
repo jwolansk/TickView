@@ -297,6 +297,18 @@ class TextStyleTest(unittest.TestCase):
         # Kresba bez textu i popisku (pozice) vzhled písma nemá
         self.assertNotIn("bold", normalize_drawing_style({"options": {"bold": True}}, "long")["options"])
 
+    def test_annotation_defaults(self) -> None:
+        # Anotace: výchozí bílý text na plném pozadí, tabulka s mřížkou, prostý text bez pozadí
+        callout = normalize_drawing_style({}, "callout")
+        self.assertEqual(callout["color"], "#ffffff")
+        self.assertTrue(callout["options"]["background"])
+        self.assertEqual(callout["options"]["backgroundColor"], "#2962ff")
+        table = normalize_drawing_style({}, "table")["options"]
+        self.assertTrue(table["background"] and table["border"])
+        self.assertFalse(normalize_drawing_style({}, "text")["options"]["background"])
+        # Uložené vypnuté pozadí zůstane vypnuté
+        self.assertFalse(normalize_drawing_style({"options": {"background": False}}, "note")["options"]["background"])
+
     def test_label_style_for_lines(self) -> None:
         # Popisek čáry: barva textu výchozí podle čáry, neplatné zarovnání = výchozí
         line = normalize_drawing_style({"color": "#ff0000", "options": {"textVAlign": "x", "textHAlign": "right"}}, "trend")

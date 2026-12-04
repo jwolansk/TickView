@@ -125,13 +125,16 @@ from tickview.logic.styles import (
     LABEL_KINDS,
     LABEL_V_ALIGNS,
     MAX_NAME_LENGTH,
+    OPTIONAL_TEXT_KINDS,
     POSITION_DEFAULTS,
     POSITION_KINDS,
     POSITION_RISK_UNITS,
+    REQUIRED_TEXT_KINDS,
     STICKER_MAX_SIZE,
     STICKER_MIN_SIZE,
     STICKER_SIZE,
     TEXT_FONT_SIZES,
+    TEXT_KINDS,
     TIMEFRAME_SECTIONS,
     TIMEFRAMES,
     clean_name,
@@ -1034,7 +1037,7 @@ async def _build_index(
     # Druhy kresby, které backend ukládá (cursor/measure = režimy bez ukládání)
     DRAWING_KINDS = [
         "hline", "vline", "trend", "ray", "extended", "arrow", "hray", "cross",
-        "channel", "fib", "fibext", "pitchfork", "rect", "brush", "text", "sticker",
+        "channel", "fib", "fibext", "pitchfork", "rect", "brush", *TEXT_KINDS, "sticker",
         "long", "short", FRVP_KIND,
     ]
     # Druhy kreseb s nastavitelným stylem a šablonami (sticker je emoji)
@@ -1083,9 +1086,19 @@ async def _build_index(
              {"section": tr("Tvary")},
              {"mode": "rect", "tooltip": tr("Obdélník"), "icon": "rect"},
          ]},
-        {"id": "g_text", "icon": "text", "tooltip": "Text",
+        # Text a anotace v pořadí jako v TradingView (Annotation tools)
+        {"id": "g_text", "icon": "text", "tooltip": tr("Text a anotace"),
          "tools": [
              {"mode": "text", "tooltip": "Text", "icon": "text"},
+             {"mode": "note", "tooltip": tr("Poznámka"), "icon": "note"},
+             {"mode": "price_note", "tooltip": tr("Cenová poznámka"), "icon": "price_note"},
+             {"mode": "pin", "tooltip": tr("Špendlík (text se ukáže po najetí myší)"), "icon": "pin"},
+             {"mode": "table", "tooltip": tr("Tabulka (řádky Enterem, sloupce znakem |)"), "icon": "table"},
+             {"mode": "callout", "tooltip": tr("Bublina s odkazem"), "icon": "callout"},
+             {"mode": "comment", "tooltip": tr("Komentář"), "icon": "comment"},
+             {"mode": "price_label", "tooltip": tr("Cenový štítek"), "icon": "price_label"},
+             {"mode": "signpost", "tooltip": tr("Rozcestník"), "icon": "signpost"},
+             {"mode": "flag", "tooltip": tr("Vlaječka"), "icon": "flag"},
          ]},
         # Emoji jako v TradingView: tlačítko otevře výběr emoji po kategoriích
         # (picker, static/emoji_picker.js), vybrané se klikem rovnou zakreslí
@@ -1134,6 +1147,15 @@ async def _build_index(
         "rect": tr("Obdélník"),
         "brush": tr("Štětec"),
         "text": "Text",
+        "note": tr("Poznámka"),
+        "price_note": tr("Cenová poznámka"),
+        "pin": tr("Špendlík"),
+        "table": tr("Tabulka"),
+        "callout": tr("Bublina s odkazem"),
+        "comment": tr("Komentář"),
+        "price_label": tr("Cenový štítek"),
+        "signpost": tr("Rozcestník"),
+        "flag": tr("Vlaječka"),
         "sticker": "Sticker",
         "long": "Long position",
         "short": "Short position",
@@ -1218,6 +1240,10 @@ async def _build_index(
             # Kresby s čárou (barva, šířka a styl čáry v liště kresby)
             "lineKinds": [kind for kind in DRAWING_KINDS_STYLED if kind not in NO_LINE_KINDS and kind not in POSITION_KINDS],
             "labelKinds": list(LABEL_KINDS),
+            # Text a anotace (psaní přímo v grafu); u volitelných se kresba
+            # vloží hned bez editoru (cenové štítky, vlaječka)
+            "textKinds": list(TEXT_KINDS),
+            "optionalTextKinds": list(OPTIONAL_TEXT_KINDS),
             "widths": [[width, tr(label)] for width, label in DRAWING_LINE_WIDTHS.items()],
             "lineStyles": [[style, tr(label)] for style, label in DRAWING_LINE_STYLES.items()],
             "templates": templates,
@@ -1403,7 +1429,7 @@ async def _build_index(
     # ---------- Settings kresby včetně textu (pravý klik / dvojklik / nástroj Text) ----------
 
     # Kresby bez čáry (šířka a styl nemají smysl); FRVP má čáry úrovní ve vlastní záložce Style
-    NO_LINE_KINDS = {"text", "sticker", FRVP_KIND}
+    NO_LINE_KINDS = {*TEXT_KINDS, "sticker", FRVP_KIND}
     # Stav přepínačů tučného písma a kurzívy v dialogu Text a v záložce
     # Text popisku čáry (label_*)
     text_flags: dict = {"bold": False, "italic": False, "label_bold": False, "label_italic": False}
@@ -1433,7 +1459,7 @@ async def _build_index(
         text_size.value = options["fontSize"] if options["fontSize"] in TEXT_FONT_SIZES else min(
             TEXT_FONT_SIZES, key=lambda size: abs(size - options["fontSize"])
         )
-        text_options = normalize_text_options(options)
+        text_options = normalize_text_options(options, kind)
         text_flags["bold"] = text_options["bold"]
         text_flags["italic"] = text_options["italic"]
         # Popisek čáry / obdélníku (u ostatních kreseb výchozí hodnoty)
@@ -1476,7 +1502,7 @@ async def _build_index(
         current = state.get("drawing_settings")
         if not current:
             return None
-        is_text = current["kind"] == "text"
+        is_text = current["kind"] in TEXT_KINDS
         # Písmo z dialogu Text, u čar a obdélníku ze záložky Text popisku
         is_label = current["kind"] in LABEL_KINDS
         color = text_color.value if is_text else drawing_color.value
@@ -1528,10 +1554,12 @@ async def _build_index(
         )
 
     def drawing_text_value(kind: str) -> str | None:
-        # Text kresby z dialogu: u textu pole Text, u čar a obdélníku volitelný
+        # Text kresby z dialogu: u textu a anotací pole Text (u cenových štítků
+        # a vlaječky volitelné – prázdné = bez textu), u čar a obdélníku volitelný
         # popisek (prázdný = bez popisku), ostatní kresby text nemají
-        if kind == "text":
-            return (drawing_text.value or "").strip()
+        if kind in TEXT_KINDS:
+            text = (drawing_text.value or "").strip()
+            return text if kind in REQUIRED_TEXT_KINDS else text or None
         if kind in LABEL_KINDS:
             return (label_text.value or "").strip() or None
         return None
@@ -1552,7 +1580,7 @@ async def _build_index(
         # ani prázdný text se nenáhledují); body pozice a bary FRVP až po Ok
         current = state.get("drawing_settings")
         values = collect_drawing_values()
-        if values is None or current["id"] is None or (current["kind"] == "text" and not values["text"]):
+        if values is None or current["id"] is None or (current["kind"] in REQUIRED_TEXT_KINDS and not values["text"]):
             return None
         return values
 
@@ -1578,7 +1606,7 @@ async def _build_index(
         # Společné nastavení dialogu podle druhu kresby: první záložka (Text /
         # Inputs / Style), viditelná pole a šablony; druhá záložka Visibility
         is_position = kind in POSITION_KINDS
-        is_text = kind == "text"
+        is_text = kind in TEXT_KINDS
         is_frvp = kind == FRVP_KIND
         is_fib = kind in FIB_KINDS
         is_channel = kind == "channel"
@@ -1737,7 +1765,7 @@ async def _build_index(
             drawing_preview.confirm()
             drawing_settings_dialog.close()
             return
-        if kind == "text" and not text:
+        if kind in REQUIRED_TEXT_KINDS and not text:
             ui.notify(tr("Text nesmí být prázdný."), type="warning")
             return
         # Pozice: ceny vstupu, cíle a stopu z dialogu (časy zůstanou)
@@ -4606,7 +4634,7 @@ async def _build_index(
         # Po otevření dialogu (událost show, po animaci) je text kresby Text
         # označený a připravený k přepsání jako v TradingView
         current = state.get("drawing_settings") or {}
-        if current.get("kind") == "text" and not current.get("defaults"):
+        if current.get("kind") in TEXT_KINDS and not current.get("defaults"):
             drawing_text.run_method("select")
 
     with ui.dialog().on("show", select_drawing_text) as drawing_settings_dialog, ui.card().classes(
