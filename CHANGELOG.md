@@ -2,6 +2,11 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.5.4
+
+- Výběr kreslicího nástroje (lišta, nabídka, panel oblíbených) reaguje okamžitě
+  a kliknutí se už neztratí, když aplikace zrovna načítá data.
+
 ## 0.5.3
 
 - Kreslení začíná už stiskem tlačítka myši: kresbu lze natáhnout tažením

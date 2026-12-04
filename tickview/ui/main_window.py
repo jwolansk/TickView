@@ -198,6 +198,9 @@ SEARCH_MORE_SOURCES = "__settings__"
 # Hledání symbolu: kolik výsledků jednoho zdroje a kolik celkem se zobrazí
 SEARCH_PER_PROVIDER = 15
 SEARCH_LIMIT = 60
+# Timeout (s) vyzvednutí událostí grafů z prohlížeče (výchozí 1 s by při
+# zaneprázdněném websocketu ztrácel už vyjmuté události)
+EVENTS_TIMEOUT_S = 5.0
 # Kratší animace vyskakovacích nabídek a dialogů (Quasar má výchozí 300 ms)
 ui.menu.default_props("transition-duration=90")
 ui.select.default_props("transition-duration=90")
@@ -1118,10 +1121,18 @@ async def _build_index(
     EMOJIS = ["😀", "🚀", "💰", "📈", "📉", "👍", "⚡", "🎯"]
 
     async def set_drawing_mode(mode) -> None:
+        # Nastaví nástroj ve všech grafech rozložení (výběr z Pythonu, např. replay)
+        mode = await highlight_tool(mode)
+        for pane in panes:
+            await pane.chart.set_drawing_mode(mode)
+
+    async def highlight_tool(mode) -> str:
         # Aktivní nástroj zvýrazníme na skupině, do které patří, a skupina
         # převezme jeho ikonu (jako v TradingView); None (JS po dokončení
         # kresby vrací kurzor) znamená naposledy zvolený typ kurzoru, který se
-        # ukládá. Nástroj platí pro všechny grafy rozložení.
+        # ukládá. Grafy nemění – výběr z prohlížeče v nich už platí (zpožděné
+        # poslání zpět by přepsalo novější stav, např. hotovou kresbu).
+        # Vrací skutečný režim (None nahrazený typem kurzoru).
         mode = mode or state["cursor_mode"]
         state["drawing_mode"] = mode
         if mode in CURSOR_MODES and mode != state["cursor_mode"]:
@@ -1138,8 +1149,7 @@ async def _build_index(
             )
             if tool:
                 drawing_icons[group["id"]].content = svg(tool["icon"])
-        for pane in panes:
-            await pane.chart.set_drawing_mode(mode)
+        return mode
 
     async def load_drawing_defaults() -> dict:
         # Výchozí styl nových kreseb: uživatelská výchozí šablona typu kresby
@@ -1869,7 +1879,7 @@ async def _build_index(
         if not panes:
             return
         try:
-            result = await ui.run_javascript("return window.TickViewChart.popAllEvents();")
+            result = await ui.run_javascript("return window.TickViewChart.popAllEvents();", timeout=EVENTS_TIMEOUT_S)
         except TimeoutError:
             # Prohlížeč neodpověděl včas (zaneprázdněný / uspaný) – zkusíme příště
             return
@@ -1901,7 +1911,7 @@ async def _build_index(
         elif event_type == "indicator":
             await on_indicator_event(payload)
         elif event_type == "tool":
-            await set_drawing_mode(payload.get("mode"))
+            await highlight_tool(payload.get("mode"))
         elif event_type == "action":
             action = payload.get("action")
             if action == "magnet":

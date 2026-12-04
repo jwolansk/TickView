@@ -1875,10 +1875,19 @@ window.TickViewChart = (function () {
     return toolGroups.flatMap(groupTools);
   }
 
-  // Událost výběru nástroje: klik na už aktivní nástroj ho vypne (návrat na kurzor)
-  function toolEvent(s, mode) {
-    if (CURSOR_TYPES[mode]) return { type: 'tool', mode: mode };
-    return { type: 'tool', mode: s.overlay.mode === mode ? null : mode };
+  // Vybere nástroj (lišta, flyout, panel oblíbených): klik na už aktivní
+  // nástroj ho vypne (návrat na kurzor); typ kurzoru se vybere vždy
+  function selectTool(s, mode) {
+    applyTool(s, CURSOR_TYPES[mode] || s.overlay.mode !== mode ? mode : null);
+  }
+
+  // Přepne nástroj hned ve všech grafech rozložení (bez čekání na timer Pythonu)
+  // a událostí "tool" o tom dá vědět Pythonu, který zvýrazní skupinu v liště
+  // a uloží typ kurzoru (zpět do grafů už nástroj neposílá)
+  function applyTool(s, mode) {
+    for (const chart of state.values()) applyDrawingMode(chart, mode);
+    paintToolPanels();
+    s.finishedQueue.push({ type: 'tool', mode: mode });
   }
 
   // Je nástroj právě aktivní? (bez kreslicího režimu zvolený typ kurzoru)
@@ -2047,8 +2056,8 @@ window.TickViewChart = (function () {
     if (!group) return;
     const tools = groupTools(group);
     if (tools.length === 1) {
-      // Skupina s jediným nástrojem se aktivuje rovnou přes frontu
-      s.finishedQueue.push(toolEvent(s, tools[0].mode));
+      // Skupina s jediným nástrojem se aktivuje rovnou
+      selectTool(s, tools[0].mode);
       return;
     }
     const flyout = el('div', 'tool-flyout');
@@ -2058,7 +2067,7 @@ window.TickViewChart = (function () {
         flyout.appendChild(tool.section ? el('div', 'tool-flyout-section', tool.section) : el('div', 'drawing-contextmenu-separator'));
         continue;
       }
-      const item = flyoutItem(tool.icon, tool.tooltip, toolActive(s, tool.mode), toolEvent(s, tool.mode), s);
+      const item = flyoutItem(tool.icon, tool.tooltip, toolActive(s, tool.mode), () => selectTool(s, tool.mode));
       item.appendChild(favoriteStar(tool.mode));
       flyout.appendChild(item);
     }
@@ -2133,7 +2142,7 @@ window.TickViewChart = (function () {
         event.stopPropagation();
         closeFlyout();
         const s = activeState();
-        if (s) s.finishedQueue.push(toolEvent(s, tool.mode));
+        if (s) selectTool(s, tool.mode);
       });
       // Pravý klik na nástroj v panelu ho z oblíbených odebere
       button.addEventListener('contextmenu', (event) => {
@@ -2483,13 +2492,13 @@ window.TickViewChart = (function () {
     alertLineKinds = Array.isArray(kinds) ? kinds : [];
   }
 
-  // Položka flyout nabídky (ikona + popisek); klik pošle událost a zavře nabídku
-  function flyoutItem(icon, label, active, event, s) {
+  // Položka flyout nabídky (ikona + popisek); klik zavolá onSelect a zavře nabídku
+  function flyoutItem(icon, label, active, onSelect) {
     const item = el('div', 'tool-flyout-item' + (active ? ' active' : ''));
     item.appendChild(toolIcon(icon, 'tool-flyout-icon'));
     item.appendChild(el('span', '', label));
     item.addEventListener('click', () => {
-      s.finishedQueue.push(event);
+      onSelect();
       closeFlyout();
     });
     return item;
@@ -2515,7 +2524,7 @@ window.TickViewChart = (function () {
     closeFlyout();
     const flyout = el('div', 'tool-flyout');
     for (const [mode, icon, label] of MAGNET_MODES) {
-      flyout.appendChild(flyoutItem(icon, label, s.overlay.magnet === mode, { type: 'action', action: 'magnet', mode: mode }, s));
+      flyout.appendChild(flyoutItem(icon, label, s.overlay.magnet === mode, () => s.finishedQueue.push({ type: 'action', action: 'magnet', mode: mode })));
     }
     const hint = el('div', 'tool-flyout-hint', tvTr('Podržením Ctrl/⌘ při kreslení magnet dočasně přepnete.'));
     flyout.appendChild(hint);
@@ -2755,8 +2764,7 @@ window.TickViewChart = (function () {
     s.overlay.hover = null;
     s.measure = null;
     clearCrosshair(s);
-    setDrawingMode(s.elementId, null);
-    s.finishedQueue.push({ type: 'tool', mode: null });
+    applyTool(s, null);
   }
 
   // Provede změnu dat bez synchronizace rozsahu mezi grafy: panel se starými
@@ -3678,6 +3686,12 @@ window.TickViewChart = (function () {
   function setDrawingMode(id, mode) {
     const s = state.get(id);
     if (!s) return;
+    applyDrawingMode(s, mode);
+    paintToolPanels();
+  }
+
+  // Kreslicí mód jednoho grafu (bez panelů společných všem grafům)
+  function applyDrawingMode(s, mode) {
     // Typ kurzoru (Nitkový kříž, Tečka, …, Guma) = režim bez kreslení; null
     // (návrat po dokončení kresby) ponechá naposledy zvolený typ
     if (CURSOR_TYPES[mode]) {
@@ -3694,8 +3708,11 @@ window.TickViewChart = (function () {
     // Aktivní kreslicí nástroj = crosshair kurzor na overlay (v kurzoru je crosshair grafu)
     s.overlay.canvas.classList.toggle('drawing-active', !!mode);
     redrawOverlay(s);
-    // Zvýraznění aktivního nástroje v panelu oblíbených (bez přestavby panelu)
-    // a lišta kresby (výběr šablony nového objektu)
+  }
+
+  // Zvýraznění aktivního nástroje v panelu oblíbených (bez přestavby panelu)
+  // a lišta kresby (výběr šablony nového objektu) – společné všem grafům
+  function paintToolPanels() {
     paintFavoriteTools();
     syncDrawingBar();
   }
@@ -4003,8 +4020,7 @@ window.TickViewChart = (function () {
   // (Python se o tom dozví událostí "tool" a zvýrazní skupinu kurzoru)
   function returnToCursor(s) {
     if (s.keepTool) return;
-    setDrawingMode(s.elementId, null);
-    s.finishedQueue.push({ type: 'tool', mode: null });
+    applyTool(s, null);
   }
 
   // Zapne/vypne režim tužky (nástroj zůstává vybraný i po nakreslení);

@@ -2,6 +2,11 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.5.4
+
+- Selecting a drawing tool (toolbar, menu, favorites panel) responds instantly
+  and the click is no longer lost while the app is loading data.
+
 ## 0.5.3
 
 - Drawing starts on mouse button press: a drawing can be stretched by dragging
