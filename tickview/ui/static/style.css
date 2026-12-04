@@ -468,6 +468,26 @@
   height: 100%;
 }
 
+/* Lupa s mínusem je vidět jen mimo výchozí zobrazení grafu (atribut
+   data-zoomed nastavuje JS grafu podle aktivního grafu) */
+.drawing-toolbar:not([data-zoomed]) .zoom-out-btn {
+  display: none;
+}
+
+/* Editor textu psaného přímo v grafu (nástroj Text): průhledný, s rámečkem
+   jako vybraný text; poloha, písmo a barva se nastavují z JS */
+.chart-text-editor {
+  position: absolute;
+  z-index: 5;
+  margin: 0;
+  border: 1px dashed #2962ff;
+  background: transparent;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
 /* Vodorovný oddělovač sekcí svislé lišty kreslení (jako v TradingView) */
 .toolbar-sep {
   width: 28px;

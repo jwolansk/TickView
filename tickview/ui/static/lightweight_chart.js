@@ -1003,6 +1003,7 @@ window.TickViewChart = (function () {
       redrawOverlay(s);
       maybeRequestOlder(s, range);
       syncLayoutRange(s, range);
+      paintZoomOut();
     });
 
     // Klik do grafu ho udělá aktivním (rozložení více grafů); Python se to
@@ -1033,14 +1034,8 @@ window.TickViewChart = (function () {
         return;
       }
       if (s.overlay.mode === 'text') {
-        // Text: anchor pošleme Pythonu, dialog se zeptá na text
-        s.finishedQueue.push({
-          type: 'text_request',
-          time: point.time,
-          price: point.price,
-          // Šablona zvolená u nástroje Text vyplní dialog (jinak výchozí šablona)
-          style: toolTemplate.text ? defaultStyle(s, 'text') : null,
-        });
+        // Text: na místě kliku se otevře editor, text se píše přímo v grafu
+        openTextEditor(s, point);
         returnToCursor(s);
         return;
       }
@@ -1293,9 +1288,13 @@ window.TickViewChart = (function () {
         if (groupButton) {
           openToolFlyout(s, groupButton.dataset.toolGroup, groupButton);
         } else if (modeButton) {
-          // Samostatné tlačítko nástroje (pravítko, přiblížení oblasti)
+          // Samostatné tlačítko nástroje (pravítko, přiblížení oblasti):
+          // zvýrazní se jen ono, ne skupina se stejným nástrojem
           closeFlyout();
-          selectTool(s, modeButton.dataset.toolMode);
+          selectTool(s, modeButton.dataset.toolMode, 'quick');
+        } else if (actionButton && actionButton.dataset.toolAction === 'zoom_out') {
+          // Lupa s mínusem se týká jen zobrazení grafu – Python ji nepotřebuje
+          resetView(s);
         } else if (actionButton && actionButton.dataset.toolAction === 'favorites') {
           // Panel oblíbených se přepne hned v prohlížeči (Python jen uloží stav)
           toggleFavoritesPanel(s, actionButton);
@@ -1524,6 +1523,7 @@ window.TickViewChart = (function () {
       renderFavorites();
       syncDrawingBar();
       updateClock(activeState());
+      paintZoomOut();
     }
   }
 
@@ -1998,17 +1998,18 @@ window.TickViewChart = (function () {
 
   // Vybere nástroj (lišta, flyout, panel oblíbených): klik na už aktivní
   // nástroj ho vypne (návrat na kurzor); typ kurzoru se vybere vždy
-  function selectTool(s, mode) {
-    applyTool(s, CURSOR_TYPES[mode] || s.overlay.mode !== mode ? mode : null);
+  // source = odkud výběr přišel ('quick' = samostatné tlačítko lišty)
+  function selectTool(s, mode, source) {
+    applyTool(s, CURSOR_TYPES[mode] || s.overlay.mode !== mode ? mode : null, source);
   }
 
   // Přepne nástroj hned ve všech grafech rozložení (bez čekání na timer Pythonu)
   // a událostí "tool" o tom dá vědět Pythonu, který zvýrazní skupinu v liště
   // a uloží typ kurzoru (zpět do grafů už nástroj neposílá)
-  function applyTool(s, mode) {
+  function applyTool(s, mode, source) {
     for (const chart of state.values()) applyDrawingMode(chart, mode);
     paintToolPanels();
-    s.finishedQueue.push({ type: 'tool', mode: mode });
+    s.finishedQueue.push({ type: 'tool', mode: mode, source: source || null });
   }
 
   // Je nástroj právě aktivní? (bez kreslicího režimu zvolený typ kurzoru)
@@ -3688,6 +3689,9 @@ window.TickViewChart = (function () {
       ? { from: logicalToTime(s, previousRange.from), to: logicalToTime(s, previousRange.to) }
       : null;
     const previousCount = s.candles.length;
+    // Graf ve výchozím zobrazení v něm zůstane i s novými daty (např. plná
+    // historie po náhledu z cache)
+    const wasDefault = !!previousRange && isDefaultView(s);
     const clean = sortUniqueCandles(candles);
     s.byTime = new Map(clean.map((candle) => [candle.time, candle]));
     s.candles = clean;
@@ -3716,7 +3720,7 @@ window.TickViewChart = (function () {
     s.hasVolume = clean.some((candle) => candle.volume > 0);
     // Zobrazit konec grafu (posledních N svíček), ne celou historii zmenšenou
     // na minimum; panely se srovnají až s novými daty indikátorů
-    const visible = (opts && opts.visibleBars) || 150;
+    s.visibleBars = (opts && opts.visibleBars) || DEFAULT_VISIBLE_BARS;
     withoutSync(s, () => {
       // Overlay indikátory drží časy předchozího datasetu; časová osa je
       // sjednocením všech sérií, takže by po přepočtu indikátorů posunuly
@@ -3728,25 +3732,70 @@ window.TickViewChart = (function () {
       }
       s.indicatorLastTime = -Infinity;
       applySeriesData(s);
-      if (followEnd) {
+      if (wasDefault || !previousRange) {
+        // Výchozí zobrazení: konec grafu (posledních N svíček), ne celou
+        // historii zmenšenou na minimum
+        s.chart.timeScale().setVisibleLogicalRange(defaultRange(s));
+      } else if (followEnd) {
         // Posun o rozdíl počtu svíček nechá stejnou vzdálenost od pravého okraje
         const shift = clean.length - previousCount;
         s.chart.timeScale().setVisibleLogicalRange({ from: previousRange.from + shift, to: previousRange.to + shift });
-      } else if (previousTimes) {
+      } else {
         // Uživatel se díval do historie – stejný časový úsek v nových datech
         s.chart.timeScale().setVisibleLogicalRange({
           from: timeToLogical(s, previousTimes.from),
           to: timeToLogical(s, previousTimes.to),
         });
-      } else {
-        s.chart.timeScale().setVisibleLogicalRange({
-          from: Math.max(0, clean.length - visible),
-          to: clean.length + 4,
-        });
       }
     });
     renderLegend(s, s.lastCandle);
     if (indicators) setIndicators(id, indicators);
+    // Lupa s mínusem podle nového zobrazení (počet svíček se mohl změnit
+    // i beze změny rozsahu)
+    paintZoomOut();
+  }
+
+  // Výchozí počet zobrazených svíček (bez visibleBars z Pythonu) a volné místo
+  // vpravo za poslední svíčkou v barech
+  const DEFAULT_VISIBLE_BARS = 150;
+  const DEFAULT_RIGHT_SPACE = 4;
+
+  // Výchozí rozsah zobrazení jako po načtení grafu: posledních visibleBars
+  // svíček a kousek volného místa vpravo
+  function defaultRange(s) {
+    const count = s.candles.length;
+    return { from: Math.max(0, count - (s.visibleBars || DEFAULT_VISIBLE_BARS)), to: count + DEFAULT_RIGHT_SPACE };
+  }
+
+  // Je graf ve výchozím zobrazení? (časový rozsah do půl baru od výchozího)
+  function isDefaultView(s) {
+    const range = s.chart.timeScale().getVisibleLogicalRange();
+    if (!range || !s.candles.length) return true;
+    const target = defaultRange(s);
+    return Math.abs(range.from - target.from) < 0.5 && Math.abs(range.to - target.to) < 0.5;
+  }
+
+  // Lupa s mínusem v liště je vidět, jen když aktivní graf není ve výchozím
+  // zobrazení (atribut data-zoomed lišty, viz style.css). Počítá se až
+  // v dalším snímku: graf nový rozsah (setVisibleLogicalRange) použije až
+  // při svém překreslení; víc volání v jednom snímku se sloučí
+  let zoomPaintPending = false;
+  function paintZoomOut() {
+    if (zoomPaintPending) return;
+    zoomPaintPending = true;
+    requestAnimationFrame(() => {
+      zoomPaintPending = false;
+      const toolbar = document.querySelector('.drawing-toolbar');
+      const s = activeState();
+      if (toolbar) toolbar.toggleAttribute('data-zoomed', !!s && !isDefaultView(s));
+    });
+  }
+
+  // Lupa s mínusem: vrátí graf do výchozího zobrazení jako po startu
+  // (rozsah posledních svíček a automatické měřítko cenové osy)
+  function resetView(s) {
+    resetPriceScales(s);
+    s.chart.timeScale().setVisibleLogicalRange(defaultRange(s));
   }
 
   // Zapne automatické měřítko cenové osy hlavního grafu i panelů indikátorů
@@ -4027,18 +4076,62 @@ window.TickViewChart = (function () {
     return drawing;
   }
 
-  // Přidá textovou kresbu po potvrzení dialogu Text (barva a volby písma,
-  // pozadí, rámečku a viditelnosti z dialogu)
-  function addText(id, time, price, text, color, options) {
-    const s = state.get(id);
-    if (!s) return;
-    queueNewDrawing(s, {
-      kind: 'text',
-      points: [{ time: Number(time), price: Number(price) }],
-      text: text,
-      color: color || null,
-      options: options || {},
+  // Psaní textu přímo v grafu (jako v TradingView): editor leží přesně tam,
+  // kde se text vykreslí (levý horní roh v bodu kliku), s písmem a barvou
+  // výchozího stylu textu (šablona zvolená u nástroje). Klik mimo editor,
+  // Cmd/Ctrl+Enter nebo Escape text vloží jako kresbu; prázdný se zahodí.
+  // Enter přidá nový řádek.
+  function openTextEditor(s, point) {
+    const pixel = pointToPixel(s, point);
+    if (!pixel) return;
+    const style = defaultStyle(s, 'text');
+    const draft = { kind: 'text', text: '', color: style.color, options: style.options };
+    const box = textLayout(s, draft, pixel);
+    const pane = getPaneGeometry(s);
+    const editor = el('textarea', 'chart-text-editor');
+    editor.spellcheck = false;
+    // Poloha, písmo a barva odpovídají vykreslenému textu (drawText)
+    Object.assign(editor.style, {
+      left: pane.offsetX + box.x + 'px',
+      top: pane.offsetY + box.y + 'px',
+      padding: box.pad + 'px',
+      font: textFont(draft),
+      lineHeight: box.lineHeight + 'px',
+      color: draft.color,
+      whiteSpace: draft.options.wrap ? 'pre-wrap' : 'pre',
     });
+    // Velikost editoru roste s textem stejně jako vykreslený text (textLayout,
+    // i se zalomením); rezerva vpravo pro kurzor
+    const fit = () => {
+      const layout = textLayout(s, Object.assign({}, draft, { text: editor.value || ' ' }), pixel);
+      editor.style.width = Math.ceil(layout.w) + 8 + 'px';
+      editor.style.height = layout.h + 'px';
+    };
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      const text = editor.value.replace(/\s+$/, '');
+      editor.remove();
+      if (!text.trim()) return;
+      queueNewDrawing(s, { kind: 'text', points: [point], text: text });
+      s.overlay.selected = s.overlay.drawings.length - 1;
+      redrawOverlay(s);
+    };
+    editor.addEventListener('input', fit);
+    editor.addEventListener('blur', finish);
+    editor.addEventListener('keydown', (event) => {
+      // Klávesy editoru nepouštíme do grafu (hledání symbolu, Delete kresby)
+      event.stopPropagation();
+      if (event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey))) {
+        event.preventDefault();
+        finish();
+      }
+    });
+    s.overlay.canvas.parentElement.appendChild(editor);
+    fit();
+    // Fokus až po dokončení kliku (jinak by ho klik hned vzal zpět grafu)
+    requestAnimationFrame(() => editor.focus());
   }
 
   // Smaže označenou kresbu (nebo všechny, když není nic označené); vrátí počet
@@ -5225,9 +5318,14 @@ window.TickViewChart = (function () {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.font = size + 'px ' + EMOJI_FONT_FAMILY;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'center';
-    ctx.fillText(emoji, pixel.x, pixel.y);
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    // Barevná emoji mají kresbu posunutou vůči účaří i šířce znaku – střed
+    // počítáme ze skutečného ohraničení kresby (measureText)
+    const metrics = ctx.measureText(emoji);
+    const x = pixel.x - (metrics.actualBoundingBoxRight - metrics.actualBoundingBoxLeft) / 2;
+    const y = pixel.y + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+    ctx.fillText(emoji, x, y);
     ctx.restore();
   }
 
@@ -6854,7 +6952,6 @@ window.TickViewChart = (function () {
     setDrawingDefaults: setDrawingDefaults,
     setMagnet: setMagnet,
     setDrawingsHidden: setDrawingsHidden,
-    addText: addText,
     trashDrawings: trashDrawings,
     setToolGroups: setToolGroups,
     setIcons: setIcons,

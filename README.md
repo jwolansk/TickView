@@ -28,7 +28,7 @@ grafy vykresluje open-source knihovna Lightweight Charts™ od TradingView
   TPO – profily sbalit / rozložit pravým tlačítkem…), COT report a vlastní v Pythonu;
   Settings (Inputs / Style / Visibility) s živým náhledem v grafu, šablony.
 - **Kreslení** – nástroje jako v TradingView (čáry, kanály, Fibonacci, pitchfork, obdélník,
-  štětec, text, emoji po kategoriích, Long / Short position, FRVP, měřič, přiblížení oblasti)
+  štětec, text psaný v grafu, emoji po kategoriích, Long / Short position, FRVP, měřič, přiblížení oblasti)
   klikem i tažením, magnet, šablony, Settings s náhledem, viditelnost podle timeframu, Cmd/Ctrl+Z.
 - **Watchlist** – více seznamů, sekce, barevné vlaječky, řazení, živé ceny.
 - **Alerty** – na cenu, čáru kresby nebo signál indikátoru; Telegram, webhook,

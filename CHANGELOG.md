@@ -2,6 +2,15 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.8.0
+
+- Text se píše přímo v grafu jako v TradingView (klik nástrojem Text, psaní,
+  klik mimo vloží text).
+- Lupa s mínusem vrátí graf do výchozího zobrazení jako po startu; vidět je,
+  jen když graf ve výchozím zobrazení není.
+- Pravítko ze samostatného tlačítka už nepřepíná skupinu Prognózy.
+- Koš je v liště poslední, oddělený čarou; emoji je vystředěné v rámečku.
+
 ## 0.7.0
 
 - Emoji má v liště vlastní tlačítko s výběrem jako v TradingView (kategorie,

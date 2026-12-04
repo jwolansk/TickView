@@ -86,8 +86,9 @@ _ICON_PATHS: dict[str, str] = {
     "frvp": '<circle cx="5" cy="5" r="1.8"/><path d="M5 6.8V24"/><circle cx="23" cy="23" r="1.8"/><path d="M23 4v17.2"/>'
             '<path d="M7 8h7M7 12h12M7 16h9M7 20h5"/>',
     # Měřič: pravítko s dílky
-    # Přiblížení oblasti: lupa s plusem
+    # Přiblížení oblasti a návrat do výchozího zobrazení: lupa s plusem / minusem
     "zoom_in": '<circle cx="12.5" cy="12.5" r="7"/><path d="M17.5 17.5 23 23M12.5 9.5v6M9.5 12.5h6"/>',
+    "zoom_out": '<circle cx="12.5" cy="12.5" r="7"/><path d="M17.5 17.5 23 23M9.5 12.5h6"/>',
     "measure": '<path d="M4 19 19 4l5 5L9 24z"/><path d="M7.5 15.5l2 2M10.5 12.5l3 3M13.5 9.5l2 2M16.5 6.5l3 3"/>',
     # Magnet (a vypnutý magnet s přeškrtnutím)
     "magnet": '<path d="M7 5h5v10a2 2 0 0 0 4 0V5h5v10a7 7 0 0 1-14 0z"/><path d="M7 9h5M16 9h5"/>',

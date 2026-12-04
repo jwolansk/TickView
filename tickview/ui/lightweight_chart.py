@@ -182,17 +182,6 @@ class LightweightChart(ui.element):
         """Skryje/zobrazí všechny kresby."""
         self._call("setDrawingsHidden", hidden)
 
-    async def add_text(self, time_s: int, price: float, text: str, color: str | None = None, options: dict | None = None) -> None:
-        """Přidá textovou kresbu (po potvrzení dialogu Text).
-
-        Parametry:
-            time_s, price: kotevní bod (levý horní roh textu).
-            text: obsah (může mít více řádků).
-            color, options: barva a volby z dialogu (písmo, pozadí, rámeček,
-                zalomení, viditelnost); None = výchozí styl typu.
-        """
-        self._call("addText", int(time_s), float(price), text, color, options or {})
-
     def set_timezone(self, setting: str, exchange_timezone: str) -> None:
         """Časové pásmo zobrazení: "local", "exchange", "UTC" nebo IANA název.
 

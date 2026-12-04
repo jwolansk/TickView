@@ -1146,13 +1146,16 @@ async def _build_index(
         for pane in panes:
             await pane.chart.set_drawing_mode(mode)
 
-    async def highlight_tool(mode) -> str:
+    async def highlight_tool(mode, source: str | None = None) -> str:
         # Aktivní nástroj zvýrazníme na skupině, do které patří, a skupina
         # převezme jeho ikonu (jako v TradingView); None (JS po dokončení
         # kresby vrací kurzor) znamená naposledy zvolený typ kurzoru, který se
         # ukládá. Grafy nemění – výběr z prohlížeče v nich už platí (zpožděné
         # poslání zpět by přepsalo novější stav, např. hotovou kresbu).
-        # Vrací skutečný režim (None nahrazený typem kurzoru).
+        # source "quick" = výběr samostatným tlačítkem lišty (pravítko, lupa):
+        # svítí jen to tlačítko, skupina se stejným nástrojem (měřič
+        # v prognózách) se nemění; nástroj bez skupiny (lupa) svítí na svém
+        # tlačítku vždy. Vrací skutečný režim (None nahrazený typem kurzoru).
         mode = mode or state["cursor_mode"]
         state["drawing_mode"] = mode
         if mode in CURSOR_MODES and mode != state["cursor_mode"]:
@@ -1162,13 +1165,16 @@ async def _build_index(
             button = drawing_buttons.get(group["id"])
             if not button:
                 continue
-            tool = next((tool for tool in group["tools"] if tool.get("mode") == mode), None)
+            tool = None if source == "quick" else next(
+                (tool for tool in group["tools"] if tool.get("mode") == mode), None
+            )
             paint_active(button, tool is not None)
             if tool:
                 drawing_icons[group["id"]].content = svg(tool["icon"])
         # Samostatná tlačítka nástrojů (pravítko, přiblížení) svítí podle režimu
+        in_group = mode in TOOL_MODES
         for quick_mode, quick_button in quick_tool_buttons.items():
-            paint_active(quick_button, quick_mode == mode)
+            paint_active(quick_button, quick_mode == mode and (source == "quick" or not in_group))
         return mode
 
     def paint_active(button, on: bool) -> None:
@@ -1542,8 +1548,8 @@ async def _build_index(
         return {"color": color, "options": values["options"], "text": drawing_text_value(kind)}
 
     def collect_drawing_preview() -> dict | None:
-        # Hodnoty pro živý náhled existující kresby (nový text z nástroje Text ani
-        # prázdný text se nenáhledují); body pozice a bary FRVP až po Ok
+        # Hodnoty pro živý náhled existující kresby (Settings nástroje bez kresby
+        # ani prázdný text se nenáhledují); body pozice a bary FRVP až po Ok
         current = state.get("drawing_settings")
         values = collect_drawing_values()
         if values is None or current["id"] is None or (current["kind"] == "text" and not values["text"]):
@@ -1610,23 +1616,6 @@ async def _build_index(
         drawing_templates.set_visible(kind != "sticker")
         await drawing_templates.refresh()
         drawing_settings_dialog.open()
-
-    async def open_text_dialog(pane: ChartPane, time_s: int, price: float, style: dict | None = None) -> None:
-        # Nástroj Text: dialog jako v TradingView se objeví hned po kliknutí do
-        # grafu; Ok vytvoří kresbu s vyplněným vzhledem (šablona zvolená
-        # u nástroje v grafu – style, jinak výchozí šablona typu)
-        state["drawing_settings"] = {
-            "id": None,
-            "kind": "text",
-            "points": [{"time": int(time_s), "price": float(price)}],
-            "pane": pane,
-        }
-        if not isinstance(style, dict):
-            style = await load_default_template(cache, drawing_scope("text")) or {}
-        apply_drawing_template(style)
-        drawing_text.value = ""
-        await show_drawing_dialog("text", "Text")
-        drawing_text.run_method("focus")
 
     async def open_drawing_settings(payload: dict, pane: ChartPane) -> None:
         # Dialog Settings existující kresby podle jejího typu
@@ -1732,7 +1721,7 @@ async def _build_index(
         return [*line, third]
 
     async def submit_drawing_settings() -> None:
-        # Uloží nastavení kresby do databáze (nový text vytvoří) a promítne ho do grafů
+        # Uloží nastavení kresby do databáze a promítne ho do grafů (u Settings nástroje výchozí vzhled)
         current = state.get("drawing_settings")
         values = collect_drawing_values()
         pane = (current or {}).get("pane")
@@ -1797,12 +1786,6 @@ async def _build_index(
                     return
         drawing_preview.confirm()
         drawing_settings_dialog.close()
-        if current["id"] is None:
-            # Nový text z nástroje Text: graf ho přidá a pošle k uložení
-            anchor = current["points"][0]
-            await pane.chart.add_text(anchor["time"], anchor["price"], text, color, options)
-            show_status(tr("Text přidán a uložen."))
-            return
         await cache.update_drawing_style(*pane.drawing_owner, current["id"], color, text, options)
         if points is not None:
             await cache.update_drawing(*pane.drawing_owner, current["id"], points, None)
@@ -1923,7 +1906,7 @@ async def _build_index(
     # Události grafu, které vznikly interakcí uživatele v konkrétním grafu –
     # ten se před zpracováním stane aktivním (dialogy pak míří na něj)
     USER_EVENTS = {
-        "indicator", "text_request", "drawing_settings", "tool_settings", "chart_settings",
+        "indicator", "drawing_settings", "tool_settings", "chart_settings",
         "symbol_search", "alert_request", "alert_action", "replay_pick", "replay_position_order",
         "drawing_template",
     }
@@ -1968,7 +1951,7 @@ async def _build_index(
         elif event_type == "indicator":
             await on_indicator_event(payload)
         elif event_type == "tool":
-            await highlight_tool(payload.get("mode"))
+            await highlight_tool(payload.get("mode"), payload.get("source"))
         elif event_type == "action":
             action = payload.get("action")
             if action == "magnet":
@@ -2006,8 +1989,6 @@ async def _build_index(
                 await refresh_symbol_drawings(pane, skip=pane)
         elif event_type == "tool_settings" and payload.get("kind") in DRAWING_KINDS_STYLED:
             await open_tool_settings(payload["kind"], pane)
-        elif event_type == "text_request":
-            await open_text_dialog(pane, payload.get("time"), payload.get("price"), payload.get("style"))
         elif event_type == "drawing_settings" and payload.get("id"):
             await open_drawing_settings(payload, pane)
         elif event_type == "drawing_template" and payload.get("kind") in DRAWING_KINDS_STYLED:
@@ -4336,6 +4317,15 @@ async def _build_index(
                             ):
                                 icon_html(icon)
                             quick_tool_buttons[quick_mode] = quick_button
+                        # Lupa s mínusem: návrat do výchozího zobrazení (akce v JS);
+                        # vidět jen mimo výchozí zobrazení (data-zoomed lišty)
+                        with (
+                            ui.button(color=None)
+                            .props("flat dense data-tool-action=zoom_out")
+                            .classes("drawing-btn zoom-out-btn")
+                            .tooltip(tr("Oddálit na výchozí zobrazení grafu"))
+                        ):
+                            icon_html("zoom_out")
                         ui.separator().classes("toolbar-sep")
                         # Akční tlačítka (zpracovává je on_drawing_finished přes frontu)
                         action_buttons = {}
@@ -4346,9 +4336,12 @@ async def _build_index(
                             ("pencil", tr("Režim kreslení (nástroj zůstává aktivní)"), "pencil"),
                             ("lock", tr("Zamknout kresby"), "lock_open"),
                             ("eye", tr("Skrýt/zobrazit kresby"), "eye"),
-                            ("trash", tr("Smazat označenou / všechny kresby"), "trash"),
                             ("favorites", tr("Zobrazit / skrýt panel oblíbených nástrojů (hvězdička ve flyoutu)"), "star"),
+                            ("trash", tr("Smazat označenou / všechny kresby"), "trash"),
                         ]:
+                            # Koš je poslední, oddělený čarou (jako v TradingView)
+                            if action == "trash":
+                                ui.separator().classes("toolbar-sep")
                             with (
                                 ui.button(color=None)
                                 .props(f'flat dense data-tool-action={action}')

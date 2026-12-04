@@ -2,6 +2,15 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.8.0
+
+- Text is typed right in the chart as in TradingView (click with the Text tool,
+  type, click outside inserts the text).
+- The zoom-out magnifier returns the chart to the default view as after start;
+  it is shown only when the chart is not in the default view.
+- The ruler from its own button no longer switches the Forecasts group.
+- The trash is last in the toolbar, separated by a line; emoji is centered in its frame.
+
 ## 0.7.0
 
 - Emoji has its own toolbar button with a picker as in TradingView (categories,
