@@ -2,6 +2,12 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.8.1
+
+- Bigger emoji picker and bigger emoji in it.
+- Text Settings look as in TradingView (bigger rounded controls, taller text field
+  selected on open); tabs in Settings dialogs with a bar; default font size 14.
+
 ## 0.8.0
 
 - Text is typed right in the chart as in TradingView (click with the Text tool,

@@ -44,7 +44,7 @@ CHART_DEFAULTS: dict = {
 # Tovární styl kreseb (nová kresba bez výchozí šablony, „Apply defaults“)
 DEFAULT_DRAWING_COLOR = "#2962ff"
 DEFAULT_LINE_WIDTH = 1.5
-DEFAULT_FONT_SIZE = 13
+DEFAULT_FONT_SIZE = 14
 # Povolené šířky (px) a styly čar kreseb s popisky pro dialog Settings kresby
 DRAWING_LINE_WIDTHS = {1: "1 px", 1.5: N_("1,5 px (výchozí)"), 2: "2 px", 3: "3 px", 4: "4 px"}
 DRAWING_LINE_STYLES = {"solid": N_("Plná"), "dashed": N_("Přerušovaná"), "dotted": N_("Tečkovaná")}

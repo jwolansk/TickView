@@ -1258,7 +1258,7 @@ class StylesTest(unittest.TestCase):
         # Prázdná šablona = tovární styl
         factory = dict(normalize_drawing_style(None)["options"])
         factory.pop("visibility")
-        self.assertEqual(factory, {"width": 1.5, "lineStyle": "solid", "fontSize": 13})
+        self.assertEqual(factory, {"width": 1.5, "lineStyle": "solid", "fontSize": 14})
         self.assertEqual(normalize_chart_type("heikin"), "heikin")
         self.assertEqual(normalize_chart_type("renko"), "candles")
 

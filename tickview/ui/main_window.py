@@ -4554,7 +4554,7 @@ async def _build_index(
     # se záložkami Inputs / Style / Visibility jako v TradingView
     with ui.dialog() as indicator_settings_dialog, ui.card().classes("tv-settings indicator-settings"):
         settings_title = settings_header(indicator_settings_dialog)
-        with ui.tabs().props("dense no-caps align=left indicator-color=primary").classes("tv-tabs w-full") as settings_ind_tabs:
+        with ui.tabs().props("dense no-caps align=left").classes("tv-tabs w-full") as settings_ind_tabs:
             inputs_tab = ui.tab("inputs", label="Inputs")
             settings_style = ui.tab("style", label="Style")
             settings_visibility_tab = ui.tab("visibility", label="Visibility")
@@ -4602,9 +4602,18 @@ async def _build_index(
     # Dialog Settings kresby jako v TradingView (pravý klik → Settings…, dvojklik
     # na kresbu, nástroj Text): záložka Text / Style / Inputs podle druhu kresby
     # a záložka Visibility (na kterých timeframech je kresba vidět)
-    with ui.dialog() as drawing_settings_dialog, ui.card().classes("tv-settings drawing-settings"):
+    def select_drawing_text() -> None:
+        # Po otevření dialogu (událost show, po animaci) je text kresby Text
+        # označený a připravený k přepsání jako v TradingView
+        current = state.get("drawing_settings") or {}
+        if current.get("kind") == "text" and not current.get("defaults"):
+            drawing_text.run_method("select")
+
+    with ui.dialog().on("show", select_drawing_text) as drawing_settings_dialog, ui.card().classes(
+        "tv-settings drawing-settings"
+    ):
         drawing_settings_title = settings_header(drawing_settings_dialog, "Settings")
-        with ui.tabs().props("dense no-caps align=left indicator-color=primary").classes("tv-tabs w-full") as drawing_tabs:
+        with ui.tabs().props("dense no-caps align=left").classes("tv-tabs w-full") as drawing_tabs:
             style_tab = ui.tab("style", label="Style")
             label_tab = ui.tab("label", label="Text")
             frvp_style_tab = ui.tab("frvp_style", label="Style")
@@ -4823,7 +4832,7 @@ async def _build_index(
         ui.button(tr("Přehled zdrojů dat"), icon="dataset", color=None, on_click=lambda: open_welcome_dialog()).props(
             "flat dense no-caps"
         ).classes("settings-welcome-btn")
-        with ui.tabs().props("dense no-caps align=left indicator-color=primary").classes("tv-tabs w-full") as settings_tabs:
+        with ui.tabs().props("dense no-caps align=left").classes("tv-tabs w-full") as settings_tabs:
             tab_telegram = ui.tab("Telegram")
             tab_ibkr = ui.tab("Interactive Brokers")
             tab_alpaca = ui.tab("Alpaca")

@@ -1030,7 +1030,7 @@
 /* Výběr emoji pro sticker (static/emoji_picker.js): lišta kategorií nahoře,
    pod ní posuvná mřížka 9 emoji na řádek jako v TradingView */
 .tool-flyout.emoji-picker {
-  width: 312px;
+  width: 400px;
   padding: 0;
   gap: 0 !important;
 }
@@ -1043,8 +1043,8 @@
 }
 
 .emoji-picker-tab {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   padding: 3px;
   border-radius: 4px;
   border-bottom: 2px solid transparent;
@@ -1069,8 +1069,8 @@
 /* Sekce leží v mřížce s position: relative, aby offsetTop sekce odpovídal posunu mřížky */
 .emoji-picker-grid {
   position: relative;
-  height: 480px;
-  max-height: 60vh;
+  height: 560px;
+  max-height: 70vh;
   overflow-y: auto;
   padding: 0 6px 6px;
 }
@@ -1084,9 +1084,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 33px;
+  height: 42px;
   border-radius: 4px;
-  font-size: 22px;
+  font-size: 28px;
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   cursor: pointer;
 }
@@ -2553,8 +2553,20 @@
   width: 460px;
 }
 
-.tv-tabs {
-  border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+/* Záložky jako v TradingView: šedá dráha pod záložkami, aktivní záložka
+   má plný text a silný zaoblený proužek, neaktivní jsou šedé */
+.tv-tabs .q-tabs__content {
+  box-shadow: inset 0 -4px 0 rgba(128, 128, 128, 0.3);
+  border-radius: 2px;
+}
+
+.tv-tabs .q-tab:not(.q-tab--active) {
+  color: #808080;
+}
+
+.tv-tabs .q-tab__indicator {
+  height: 4px;
+  border-radius: 2px;
 }
 
 /* Záložky zarovnané vlevo podle obsahu (ne roztažené na celou šířku) */
@@ -2581,23 +2593,40 @@
   gap: 10px;
 }
 
-/* Řádek nástrojů textu: barva, velikost písma, tučné, kurzíva */
+/* Řádek nástrojů textu jako v TradingView: barva, velikost písma, tučné
+   a kurzíva – stejně vysoké zaoblené prvky */
 .text-toolbar {
   align-items: center;
   flex-wrap: nowrap;
-  gap: 8px !important;
+  gap: 10px !important;
+}
+
+/* Barva, B a I: stejně velké zaoblené čtverce */
+.text-fields .tv-color-btn,
+.text-flag {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+}
+
+/* Background a Border: barvy zarovnané pod sebou ve sloupci */
+.text-fields .tv-settings-check {
+  min-width: 130px;
 }
 
 .text-size {
-  width: 90px;
+  width: 120px;
+}
+
+.text-size .q-field__control,
+.text-area .q-field__control {
+  border-radius: 8px;
 }
 
 .text-flag {
-  min-width: 36px;
-  width: 36px;
-  height: 36px;
+  min-width: 40px;
   padding: 0;
-  font-size: 16px;
+  font-size: 17px;
   color: inherit;
 }
 
@@ -2618,6 +2647,11 @@
 
 .text-area textarea {
   min-height: 110px;
+}
+
+/* Pole textu kresby Text vyšší jako v TradingView (popisek čáry zůstává menší) */
+.text-fields .text-area textarea {
+  min-height: 170px;
 }
 
 /* Záložka Visibility jako v TradingView: zaškrtnutí jednotky, od, posuvník

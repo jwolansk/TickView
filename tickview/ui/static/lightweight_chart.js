@@ -4692,7 +4692,7 @@ window.TickViewChart = (function () {
   }
 
   // Výchozí velikost písma textových kreseb (px); lze změnit v Settings kresby
-  const TEXT_SIZE = 13;
+  const TEXT_SIZE = 14;
   // Šířka řádku textu se zapnutým zalomením (Text wrap) v px
   const TEXT_WRAP_WIDTH = 240;
 

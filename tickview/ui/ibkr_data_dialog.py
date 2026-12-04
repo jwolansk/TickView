@@ -134,7 +134,7 @@ def build_ibkr_data_dialog() -> ui.dialog:
             tr("Co si u IB předplatit pro živá data. Ceny pro neprofesionálního uživatele (NP), stav k listopadu 2026.")
         ).classes("settings-note ibkr-data-note")
         # Každá varianta na vlastní záložce, aby se nepletly
-        with ui.tabs().props("dense no-caps align=left indicator-color=primary").classes("tv-tabs w-full") as tabs:
+        with ui.tabs().props("dense no-caps align=left").classes("tv-tabs w-full") as tabs:
             for title in TABS:
                 ui.tab(title, label=tr(title))
         with ui.tab_panels(tabs, value=next(iter(TABS))).classes("tv-tab-panels w-full"):

@@ -2,6 +2,12 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.8.1
+
+- Větší výběr emoji i emoji v něm.
+- Settings textu vzhledem jako v TradingView (větší zaoblené prvky, vyšší pole
+  textu označené po otevření); záložky v dialozích Settings s proužkem; výchozí písmo 14.
+
 ## 0.8.0
 
 - Text se píše přímo v grafu jako v TradingView (klik nástrojem Text, psaní,
