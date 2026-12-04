@@ -82,6 +82,8 @@ EN = {
     "Paralelní kanál": "Parallel channel",
     "Pitchforky": "Pitchforks",
     "Pitchfork (3 kliky)": "Pitchfork (3 clicks)",
+    "Štětce a tvary": "Brushes and shapes",
+    "Štětce": "Brushes",
     "Tvary": "Shapes",
     "Obdélník": "Rectangle",
     "Štětec": "Brush",

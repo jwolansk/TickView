@@ -48,7 +48,10 @@ _ICON_PATHS: dict[str, str] = {
               '<path d="M6.3 20.7 10 17l4 4.5 7.3-1.3"/>',
     # Tvary
     "rect": '<path d="M7.8 8H22v12H7.8M6 9.8V20"/><circle cx="6" cy="8" r="1.8"/><circle cx="22" cy="20" r="1.8"/>',
-    "brush": '<path d="M23 5 13.5 14.5"/><path d="M13.5 14.5c-2-1.2-4.4-.4-5.3 1.6-.9 2-.6 4.2-3.2 5.4 3.3 1.3 7.2.8 8.5-2 .8-1.7.8-3.5 0-5z"/>',
+    # Štětec jako v TradingView: hlava štětce vlevo dole, násada šikmo
+    # vzhůru a krátký tah štětcem vpravo nahoře
+    "brush": '<path d="M5 22.5c2.8.2 5-.6 6.3-2.4 1-1.4.7-3.2-.6-4-1.4-.9-3.2-.4-4 1-.8 1.4-.3 3.6-1.7 5.4z"/>'
+             '<path d="M11 14.8l2.2 2.2M12.1 15.9 19.5 8.5"/><path d="M18.5 5.5c1.3 1.6 3 1.6 4.8-.2"/>',
     # Text a sticker
     "text": '<path d="M8 7h12M14 7v15M11 22h6"/>',
     "sticker": '<circle cx="14" cy="14" r="9"/><path d="M10.5 16.5c2 2.6 5 2.6 7 0"/>'

@@ -2,6 +2,12 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.6.0
+
+- Štětec kreslí plynulou křivku bez schodů po barech (jako v TradingView).
+- Štětec: Settings jako v TradingView – čára, šipka na začátku / konci tahu
+  a pozadí; v nabídce sekce Štětce a Tvary a nová ikona štětce.
+
 ## 0.5.4
 
 - Výběr kreslicího nástroje (lišta, nabídka, panel oblíbených) reaguje okamžitě

@@ -1070,9 +1070,10 @@ window.TickViewChart = (function () {
         return;
       }
       // Overlay zachytává myš, takže crosshair grafu vedeme ručně na
-      // (přichycený) bod – s magnetem je vidět, kam se bod přichytí
+      // (přichycený) bod – s magnetem je vidět, kam se bod přichytí; čas bodu
+      // štětce leží mezi bary, crosshair proto stojí na baru pod kurzorem
       s.overlay.hover = point;
-      moveCrosshair(s, point);
+      moveCrosshair(s, isBrush ? snapPoint(s, x, y, 'off') || point : point);
       s.overlay.previewPoint = point;
       // Štětec: body se při tažení přidávají do rozepsané kresby
       if (isBrush && s.overlay.pending) {
@@ -1083,7 +1084,8 @@ window.TickViewChart = (function () {
           points.push(cleanPoint(point));
         }
       }
-      redrawOverlay(s);
+      // Rychlá myš posílá víc událostí než snímků – překreslíme jednou za snímek
+      scheduleOverlayRedraw(s);
     });
     // Kurzor opustil graf: skryjeme crosshair i značku magnetu
     overlay.addEventListener('mouseleave', () => {
@@ -2609,9 +2611,22 @@ window.TickViewChart = (function () {
     return px === null || py === null ? null : { x: px, y: py };
   }
 
-  // Převod pixel → (čas, cena) bez přichycení (štětec)
+  // Zlomkový logický index pod souřadnicí x: LWC coordinateToLogical vrací jen
+  // celý index (Math.ceil), takže by štětec skákal po barech (schody v tahu);
+  // zlomek dopočítáme lineárně mezi souřadnicemi sousedních celých indexů
+  function coordinateToFloatLogical(s, x) {
+    const timeScale = s.chart.timeScale();
+    const index = timeScale.coordinateToLogical(x);
+    if (index === null) return null;
+    const right = timeScale.logicalToCoordinate(index);
+    const left = timeScale.logicalToCoordinate(index - 1);
+    if (right === null || left === null || right === left) return index;
+    return index - 1 + (x - left) / (right - left);
+  }
+
+  // Převod pixel → (čas, cena) bez přichycení (štětec), čas i uvnitř baru
   function pixelToPoint(s, x, y) {
-    const logical = s.chart.timeScale().coordinateToLogical(x);
+    const logical = coordinateToFloatLogical(s, x);
     const price = s.candleSeries.coordinateToPrice(y);
     if (logical === null || price === null) return null;
     const time = logicalToTime(s, logical);
@@ -3951,7 +3966,10 @@ window.TickViewChart = (function () {
     const y = event.clientY - pane.hostTop;
     if (x < pane.offsetX || x > pane.offsetX + pane.width) return null;
     if (y < pane.offsetY || y > pane.offsetY + pane.height) return null;
-    const snapped = snapPoint(s, x - pane.offsetX, y - pane.offsetY, effectiveMagnet(s, event));
+    // Štětec kreslí volně (bez přichycení na bary i magnetu) i v prvním a posledním bodě
+    const snapped = s.overlay.mode === 'brush'
+      ? pixelToPoint(s, x - pane.offsetX, y - pane.offsetY)
+      : snapPoint(s, x - pane.offsetX, y - pane.offsetY, effectiveMagnet(s, event));
     return snapped ? cleanPoint(snapped) : null;
   }
 
@@ -4401,8 +4419,6 @@ window.TickViewChart = (function () {
     if (kind === 'hray') return { segment: [p, { x: paneWidth, y: p.y }] };
     if (kind === 'vline') return { segment: [{ x: p.x, y: paneHeight }, { x: p.x, y: 0 }] };
     if (kind === 'rect') return { box: rectBounds(pixels[0], pixels[1], options, paneWidth), inside: true };
-    // Štětec: ohraničení všech bodů tahu
-    if (kind === 'brush') return { box: pointsBounds(pixels), inside: false };
     // Fibonacci: šířka mezi body, výška od nejvyšší po nejnižší úroveň
     if (isFib(drawing)) return { box: fibBounds(s, drawing, pixels[0], pixels[1], paneWidth, false), inside: false };
     if (kind === 'channel' && pixels.length > 2) {
@@ -4652,19 +4668,6 @@ window.TickViewChart = (function () {
       }
     }
     ctx.restore();
-  }
-
-  // Ohraničení bodů {left, right, top, bottom} (smyčka – štětec může mít
-  // tisíce bodů, rozbalení do Math.min by bylo zbytečně drahé)
-  function pointsBounds(points) {
-    const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
-    for (const point of points) {
-      if (point.x < box.left) box.left = point.x;
-      if (point.x > box.right) box.right = point.x;
-      if (point.y < box.top) box.top = point.y;
-      if (point.y > box.bottom) box.bottom = point.y;
-    }
-    return box;
   }
 
   // Úsečka zleva doprava (svislá zdola nahoru), aby text nebyl vzhůru nohama
@@ -4928,6 +4931,19 @@ window.TickViewChart = (function () {
     ctx.textBaseline = 'alphabetic';
   }
 
+  // Vyhlazená cesta přes body do path (Path2D nebo kontext plátna):
+  // kvadratické křivky mezi středy úseků, body jsou řídicí body – tah štětce
+  // bez zubů jako v TradingView
+  function traceSmoothPath(path, pixels) {
+    const last = pixels.length - 1;
+    path.moveTo(pixels[0].x, pixels[0].y);
+    for (let i = 1; i < last; i++) {
+      const next = pixels[i + 1];
+      path.quadraticCurveTo(pixels[i].x, pixels[i].y, (pixels[i].x + next.x) / 2, (pixels[i].y + next.y) / 2);
+    }
+    path.lineTo(pixels[last].x, pixels[last].y);
+  }
+
   // Šipka na konci přímky (trojúhelník ve směru čáry)
   function drawArrowHead(ctx, from, to, size) {
     const angle = Math.atan2(to.y - from.y, to.x - from.x);
@@ -5163,21 +5179,22 @@ window.TickViewChart = (function () {
       return;
     }
     if (drawing.kind === 'brush') {
-      // Štětec: kresba jako lomená čára přes všechny nasbírané body
-      if (points.length < 2) return;
-      ctx.beginPath();
-      let started = false;
-      for (const point of points) {
-        const pixel = toPixel(point);
-        if (!pixel) continue;
-        if (!started) {
-          ctx.moveTo(pixel.x, pixel.y);
-          started = true;
-        } else {
-          ctx.lineTo(pixel.x, pixel.y);
-        }
+      // Štětec (jako v TradingView): vyhlazená křivka přes nasbírané body,
+      // volitelné pozadí uzavřeného tahu a šipky na začátku / konci
+      const pixels = points.map(toPixel).filter(Boolean);
+      if (pixels.length < 2) return;
+      const options = drawing.options || {};
+      // Jedna cesta pro výplň (fill tah sám uzavře) i obrys
+      const path = new Path2D();
+      traceSmoothPath(path, pixels);
+      if (options.background) {
+        ctx.fillStyle = options.backgroundColor || withAlpha(drawing.color, 0.12);
+        ctx.fill(path);
       }
-      if (started) ctx.stroke();
+      ctx.stroke(path);
+      const last = pixels.length - 1;
+      if (options.leftEnd === 'arrow') drawArrowHead(ctx, pixels[1], pixels[0], 10);
+      if (options.rightEnd === 'arrow') drawArrowHead(ctx, pixels[last - 1], pixels[last], 10);
       return;
     }
   }

@@ -100,11 +100,12 @@ def normalize_position_options(options) -> dict:
 TEXT_FONT_SIZES = [10, 11, 12, 13, 14, 16, 20, 24, 28, 32, 40]
 # Kresby s volitelným textovým popiskem (záložka Text v Settings jako
 # v TradingView): čáry, kanál a pitchfork kreslí popisek podél čáry,
-# obdélník uvnitř, Fibonacci a štětec nad / pod ohraničením. Text má popis
-# sám, pozice mají vlastní popisky s výpočtem a sticker je emoji
+# obdélník uvnitř, Fibonacci nad / pod ohraničením. Text má popis sám,
+# pozice mají vlastní popisky s výpočtem, sticker je emoji a štětec popisek
+# nemá (jako v TradingView)
 LABEL_KINDS = (
     "hline", "hray", "vline", "trend", "ray", "extended", "arrow", "cross",
-    "channel", "pitchfork", "fib", "fibext", "rect", "brush",
+    "channel", "pitchfork", "fib", "fibext", "rect",
 )
 # Svislé zarovnání popisku (nad čárou / na čáře / pod čárou, u obdélníku
 # nahoře / uprostřed / dole uvnitř) a vodorovné (začátek / střed / konec)
@@ -605,6 +606,26 @@ def normalize_channel_options(options, color: str, width: float, line_style: str
     }
 
 
+# Konce tahu štětce (Left end / Right end v Settings jako v TradingView)
+BRUSH_ENDS = {"normal": "Normal", "arrow": "Arrow"}
+
+
+def normalize_brush_options(options, color: str) -> dict:
+    """Volby štětce (záložka Style): konce tahu a pozadí uzavřeného tahu.
+
+    Parametry:
+        options: {"leftEnd", "rightEnd", "background", "backgroundColor"} – může být neúplný.
+        color: barva kresby – výchozí pozadí je její průhledná varianta.
+    """
+    source = options if isinstance(options, dict) else {}
+    return {
+        "leftEnd": _choice(source, {"leftEnd": "normal"}, "leftEnd", BRUSH_ENDS),
+        "rightEnd": _choice(source, {"rightEnd": "normal"}, "rightEnd", BRUSH_ENDS),
+        "background": bool(source.get("background")),
+        "backgroundColor": normalize_color(source.get("backgroundColor")) or channel_background_color(color),
+    }
+
+
 def normalize_drawing_style(values, kind: str | None = None) -> dict:
     """Styl kresby (šablona, dialog, výchozí styl nových kreseb) s doplněnými výchozími hodnotami.
 
@@ -617,7 +638,8 @@ def normalize_drawing_style(values, kind: str | None = None) -> dict:
             obdélník prodloužení doleva / doprava, FRVP volby profilu
             (normalize_frvp_options), Fibonacci úrovně a jejich vzhled
             (normalize_fib_options; barva, šířka a styl patří trendové čáře),
-            kanál úrovně, prodloužení a pozadí (normalize_channel_options).
+            kanál úrovně, prodloužení a pozadí (normalize_channel_options),
+            štětec konce tahu a pozadí (normalize_brush_options).
 
     Vrací {"color", "options"} s platnou barvou, šířkou, stylem čáry, písmem
     a viditelností podle timeframu.
@@ -654,6 +676,8 @@ def normalize_drawing_style(values, kind: str | None = None) -> dict:
     if kind == "channel":
         opts = style["options"]
         opts.update(normalize_channel_options(options, style["color"], opts["width"], opts["lineStyle"]))
+    if kind == "brush":
+        style["options"].update(normalize_brush_options(options, style["color"]))
     return style
 
 

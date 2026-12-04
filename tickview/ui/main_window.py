@@ -171,6 +171,7 @@ from tickview.ui.about_dialog import build_about_dialog
 from tickview.ui.chart_pane import ChartPane
 from tickview.ui.color_button import ColorButton
 from tickview.ui.dialog_preview import DialogPreview
+from tickview.ui.brush_fields import BrushFields
 from tickview.ui.channel_fields import ChannelFields
 from tickview.ui.fib_fields import FibFields
 from tickview.ui.frvp_fields import FrvpFields
@@ -1069,10 +1070,13 @@ async def _build_index(
              {"mode": "fib", "tooltip": "Fibonacci retracement", "icon": "fib"},
              {"mode": "fibext", "tooltip": "Fibonacci extension", "icon": "fibext"},
          ]},
-        {"id": "g_shapes", "icon": "rect", "tooltip": tr("Tvary"),
+        # Štětce a tvary v pořadí sekcí jako v TradingView
+        {"id": "g_shapes", "icon": "brush", "tooltip": tr("Štětce a tvary"),
          "tools": [
-             {"mode": "rect", "tooltip": tr("Obdélník"), "icon": "rect"},
+             {"section": tr("Štětce")},
              {"mode": "brush", "tooltip": tr("Štětec"), "icon": "brush"},
+             {"section": tr("Tvary")},
+             {"mode": "rect", "tooltip": tr("Obdélník"), "icon": "rect"},
          ]},
         {"id": "g_text", "icon": "text", "tooltip": tr("Text a stickers"),
          "tools": [
@@ -1428,6 +1432,8 @@ async def _build_index(
             fib_fields.fill(style["color"], options)
         if kind == "channel":
             channel_fields.fill(options)
+        if kind == "brush":
+            brush_fields.fill(style["color"], options)
         if kind in POSITION_KINDS:
             position_account.value = options["accountSize"]
             position_risk.value = options["risk"]
@@ -1448,12 +1454,15 @@ async def _build_index(
         is_label = current["kind"] in LABEL_KINDS
         color = text_color.value if is_text else drawing_color.value
         # Fibonacci: barva, šířka a styl trendové čáry a úrovně ze záložky Style
-        fib_options: dict = {}
+        kind_options: dict = {}
         if current["kind"] in FIB_KINDS:
-            color, fib_options = fib_fields.values()
+            color, kind_options = fib_fields.values()
         # Kanál: barva, šířka a styl čáry 0 a úrovně, prodloužení a pozadí ze záložky Style
         if current["kind"] == "channel":
-            color, fib_options = channel_fields.values()
+            color, kind_options = channel_fields.values()
+        # Štětec: barva, šířka a styl čáry, konce tahu a pozadí ze záložky Style
+        if current["kind"] == "brush":
+            color, kind_options = brush_fields.values()
         return normalize_drawing_style(
             {
                 "color": color,
@@ -1483,9 +1492,9 @@ async def _build_index(
                     "lotSize": position_lot.value,
                     # Volby FRVP (jejich Extend Right přepíše prodloužení obdélníku)
                     **(frvp_fields.values() if current["kind"] == FRVP_KIND else {}),
-                    # Volby Fibonacci a kanálu (přepíší šířku a styl čáry hodnotami
-                    # trendové čáry, resp. čáry 0 kanálu)
-                    **fib_options,
+                    # Volby Fibonacci, kanálu a štětce (přepíší šířku a styl čáry
+                    # hodnotami trendové čáry, čáry 0 kanálu, resp. čáry štětce)
+                    **kind_options,
                 },
             },
             current["kind"],
@@ -1546,6 +1555,7 @@ async def _build_index(
         is_frvp = kind == FRVP_KIND
         is_fib = kind in FIB_KINDS
         is_channel = kind == "channel"
+        is_brush = kind == "brush"
         drawing_settings_title.text = title
         style_tab.props(f'label="{"Text" if is_text else "Inputs" if is_position or is_frvp else "Style"}"')
         drawing_tabs.value = style_tab
@@ -1561,9 +1571,13 @@ async def _build_index(
         channel_style_fields.set_visibility(is_channel)
         channel_coords_fields.set_visibility(is_channel)
         coords_tab.set_visibility(is_frvp or is_fib or is_channel)
+        # Kresby s vlastními poli čáry (bez obecné barvy, šířky a stylu)
+        has_own_style = is_position or is_fib or is_channel or is_brush
+        # Štětec: čára s konci tahu a pozadí (jako v TradingView)
+        brush_style_fields.set_visibility(is_brush)
         text_fields.set_visibility(is_text)
         line_fields.set_visibility(
-            kind not in NO_LINE_KINDS and not is_position and not is_fib and not is_channel
+            kind not in NO_LINE_KINDS and not has_own_style
         )
         rect_fields.set_visibility(kind == "rect")
         position_fields.set_visibility(is_position)
@@ -4627,6 +4641,9 @@ async def _build_index(
                 # Paralelní kanál: úrovně (středová čára), prodloužení a pozadí
                 channel_fields = ChannelFields()
                 channel_style_fields = channel_fields.build_style()
+                # Štětec: čára s konci tahu a pozadí
+                brush_fields = BrushFields()
+                brush_style_fields = brush_fields.build_style()
             with ui.tab_panel(frvp_style_tab).classes("tv-tab-panel"):
                 frvp_fields.build_style()
             with ui.tab_panel(coords_tab).classes("tv-tab-panel"):

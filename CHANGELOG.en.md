@@ -2,6 +2,12 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.6.0
+
+- The brush draws a smooth curve without steps between bars (as in TradingView).
+- Brush: Settings as in TradingView – line, arrow at the stroke start / end
+  and background; Brushes and Shapes sections in the menu and a new brush icon.
+
 ## 0.5.4
 
 - Selecting a drawing tool (toolbar, menu, favorites panel) responds instantly

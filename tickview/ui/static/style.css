@@ -2716,6 +2716,12 @@
   width: 120px;
 }
 
+/* Štětec: kompaktní výběr konce tahu (normální / šipka) vedle čáry */
+.brush-end {
+  flex: 0 0 76px;
+  width: 76px;
+}
+
 /* Úrovně ve dvou sloupcích: zaškrtnutí, hodnota, barva */
 .fib-levels-grid {
   display: grid;
