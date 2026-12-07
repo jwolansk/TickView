@@ -2,6 +2,11 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.9.1
+
+- Long / Short position shows its labels (P&L, Qty, Risk/reward, Target, Stop)
+  only on hover or when selected; otherwise just the colored zones as in TradingView.
+
 ## 0.9.0
 
 - The Text group in the toolbar offers annotations as in TradingView: note, price

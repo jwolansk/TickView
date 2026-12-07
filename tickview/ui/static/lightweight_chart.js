@@ -5177,8 +5177,9 @@ window.TickViewChart = (function () {
     return path;
   }
 
-  // Je text špendlíku vidět? Jako v TradingView jen pod kurzorem nebo u označeného
-  function pinBubbleVisible(s, drawing) {
+  // Je kresba aktivní (pod kurzorem nebo označená)? Jen tehdy jsou jako v TradingView
+  // vidět úchopy, text špendlíku a štítky pozice
+  function isDrawingActive(s, drawing) {
     return s.overlay.hovered === drawing || s.overlay.drawings[s.overlay.selected] === drawing;
   }
 
@@ -5241,7 +5242,7 @@ window.TickViewChart = (function () {
         roundBoxPath(box, ANNOTATION.radius),
         trianglePath({ x: p.x - 6, y: bottom() }, { x: p.x + 6, y: bottom() }, { x: p.x, y: bottom() + 7 })
       );
-      geometry.hidden = !pinBubbleVisible(s, drawing);
+      geometry.hidden = !isDrawingActive(s, drawing);
     } else if (kind === 'flag') {
       // Vlaječka žerdí v bodu, volitelný text vpravo od ní
       geometry.flag = p;
@@ -5419,8 +5420,7 @@ window.TickViewChart = (function () {
   // kolečka v bodech kresby, u pozice čtverečky na úrovních Target / Stop;
   // text dostane přerušovaný rámeček (tažením za text se posouvá)
   function renderHandles(ctx, s, drawing) {
-    const selected = s.overlay.selected === s.overlay.drawings.indexOf(drawing);
-    if (!selected && s.overlay.hovered !== drawing) return;
+    if (!isDrawingActive(s, drawing)) return;
     if (isTextKind(drawing.kind)) {
       // Text a anotace: přerušovaný rámeček kolem textu; text a tabulka se
       // táhnou za celý obdélník, anotace mají navíc úchop v kotevním bodě
@@ -6036,8 +6036,8 @@ window.TickViewChart = (function () {
   }
 
   // Nakreslí pozici: zóna cíle (zelená) a stopu (červená), čára vstupu,
-  // průběh obchodu (sytější zóna a čárkovaná spojnice vstup → výstup) a štítky;
-  // Target / Stop jen u označené pozice nebo pod kurzorem (jako v TradingView)
+  // průběh obchodu (sytější zóna a čárkovaná spojnice vstup → výstup) a štítky
+  // jen u označené pozice nebo pod kurzorem (jako v TradingView)
   function drawPosition(ctx, s, drawing, paneWidth, paneHeight) {
     const box = positionBox(s, drawing);
     if (!box) return;
@@ -6077,7 +6077,12 @@ window.TickViewChart = (function () {
     ctx.lineTo(box.right, box.yEntry);
     ctx.stroke();
 
-    // Štítky: střed (P&L, množství, risk/reward) vždy, Target / Stop jen při výběru / najetí
+    // Štítky (P&L, množství, risk/reward uprostřed, Target / Stop na okrajích) jen
+    // u označené pozice nebo pod kurzorem; jinak jen zóny jako v TradingView
+    if (!isDrawingActive(s, drawing)) {
+      ctx.restore();
+      return;
+    }
     const centerX = (box.left + box.right) / 2;
     const percent = (diff) => (stats.entry ? ((diff / stats.entry) * 100).toFixed(2) : '0.00');
     const centerLines = [];
@@ -6093,15 +6098,12 @@ window.TickViewChart = (function () {
     const centerColor = stats.pnl === null ? POSITION_NEUTRAL : stats.pnl >= 0 ? POSITION_PROFIT : POSITION_LOSS;
     // Long: střední štítek pod vstupem (v zóně stopu), short nad ním
     drawLabelBox(ctx, centerLines, centerX, box.yEntry, !stats.long, centerColor, POSITION_LABEL, paneWidth, paneHeight);
-    const selected = s.overlay.drawings.indexOf(drawing) === s.overlay.selected;
-    if (selected || s.overlay.hovered === drawing) {
-      // „Target: Δcena (Δ %) ticky, Amount: účet ± výsledek“, u stopu se znaménkem minus
-      const levelText = (title, diff, sign) =>
-        title + ': ' + formatInstrumentPrice(s, diff) + ' (' + percent(diff) + '%) ' + priceTicks(s, diff) +
-        ', Amount: ' + formatAmount(stats.account + sign * stats.qty * stats.lot * diff);
-      drawLabelBox(ctx, [levelText('Target', stats.reward, 1)], centerX, box.yTarget, stats.long, POSITION_PROFIT, POSITION_LABEL, paneWidth, paneHeight);
-      drawLabelBox(ctx, [levelText('Stop', stats.risk, -1)], centerX, box.yStop, !stats.long, POSITION_LOSS, POSITION_LABEL, paneWidth, paneHeight);
-    }
+    // „Target: Δcena (Δ %) ticky, Amount: účet ± výsledek“, u stopu se znaménkem minus
+    const levelText = (title, diff, sign) =>
+      title + ': ' + formatInstrumentPrice(s, diff) + ' (' + percent(diff) + '%) ' + priceTicks(s, diff) +
+      ', Amount: ' + formatAmount(stats.account + sign * stats.qty * stats.lot * diff);
+    drawLabelBox(ctx, [levelText('Target', stats.reward, 1)], centerX, box.yTarget, stats.long, POSITION_PROFIT, POSITION_LABEL, paneWidth, paneHeight);
+    drawLabelBox(ctx, [levelText('Stop', stats.risk, -1)], centerX, box.yStop, !stats.long, POSITION_LOSS, POSITION_LABEL, paneWidth, paneHeight);
     ctx.restore();
   }
 

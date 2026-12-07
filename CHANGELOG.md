@@ -2,6 +2,11 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.9.1
+
+- Long / Short position ukazuje štítky (P&L, Qty, Risk/reward, Target, Stop)
+  jen po najetí myší nebo při výběru; jinak jen barevné zóny jako v TradingView.
+
 ## 0.9.0
 
 - Skupina Text v liště nabízí anotace jako v TradingView: poznámku, cenovou
