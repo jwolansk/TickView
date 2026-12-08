@@ -27,6 +27,11 @@ ibkr:
   port: 4002
   client_id: 30
 
+# eToro Public API (volitelný zdroj pouze pro čtení; klíče s oprávněním Read)
+etoro:
+  api_key: ""
+  user_key: ""
+
 # Telegram – notifikace alertů; token bota od @BotFather, chat id zjistí
 # aplikace (Settings → Zjistit chat ID) po první zprávě botovi
 telegram:

@@ -203,6 +203,45 @@ def _ichimoku(df: pd.DataFrame, p: dict):
     ]), []
 
 
+def _three_ema(df: pd.DataFrame, p: dict):
+    """Three close-based EMAs with the periods and colours from TradingView 3EMA."""
+    series = (
+        ("EMA 1", "ema_1", "#4caf50"),
+        ("EMA 2", "ema_2", "#ffee58"),
+        ("EMA 3", "ema_3", "rgba(255, 167, 38, 0.65)"),
+    )
+    lines = []
+    for name, key, color in series:
+        values = pandas_ta.ema(df["close"], length=p[key])
+        if values is not None:
+            lines.append(Line(name, values, color))
+    return lines, []
+
+
+def _mabb(df: pd.DataFrame, p: dict):
+    """Three close-based SMAs and outer Bollinger lines, as in TradingView MABB."""
+    series = (
+        ("Short SMA", "short", "#ff9800"),
+        ("Medium SMA", "medium", "#00bcd4"),
+        ("Long SMA", "long", "#2962ff"),
+    )
+    lines = []
+    for name, key, color in series:
+        values = pandas_ta.sma(df["close"], length=p[key])
+        if values is not None:
+            lines.append(Line(name, values, color))
+    bands = pandas_ta.bbands(df["close"], length=p["bb_length"], std=p["bb_std"])
+    if bands is not None:
+        for prefix, name, color in (
+            ("BBU", "Upper", "rgba(43, 138, 132, 0.48)"),
+            ("BBL", "Lower", "rgba(43, 138, 132, 0.49)"),
+        ):
+            column = _find_column(bands, prefix)
+            if column is not None:
+                lines.append(Line(name, bands[column], color))
+    return lines, []
+
+
 # Zkratky sloupců svíček ve výpočtech
 def _hlc(df: pd.DataFrame):
     return df["high"], df["low"], df["close"]
@@ -212,6 +251,22 @@ def _hlc(df: pd.DataFrame):
 
 BUILTIN_INDICATORS: list[Indicator] = [
     # Klouzavé průměry
+    BuiltinIndicator(
+        "three_ema", "3EMA", "3EMA", "ma", N_("Tři EMA s periodami a barvami z TradingView."),
+        [Param.int("ema_1", 8, N_("Perioda EMA 1")),
+         Param.int("ema_2", 34, N_("Perioda EMA 2")),
+         Param.int("ema_3", 20, N_("Perioda EMA 3"))],
+        _three_ema,
+    ),
+    BuiltinIndicator(
+        "mabb", "MABB", "MABB", "bands", N_("Tři SMA a vnější Bollingerova pásma jako v TradingView."),
+        [Param.int("short", 50, N_("Krátká perioda")),
+         Param.int("medium", 100, N_("Střední perioda")),
+         Param.int("long", 200, N_("Dlouhá perioda")),
+         Param.int("bb_length", 20, N_("Délka Bollingerových pásem")),
+         _positive("bb_std", 2.0, N_("Násobek směrodatné odchylky"))],
+        _mabb,
+    ),
     BuiltinIndicator(
         "sma", "SMA", N_("Jednoduchý klouzavý průměr"), "ma", N_("Aritmetický průměr závěrečných cen za periodu."),
         [_length(20)], lambda df, p: _single("SMA", pandas_ta.sma(df["close"], length=p["length"])),

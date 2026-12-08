@@ -55,6 +55,10 @@ SOURCES: tuple[SourceCard, ...] = (
         N_("Kryptoměny (spot)"), N_("V reálném čase (websocket)"), N_("Skutečný objem obchodů"), N_("Nic"),
     ),
     SourceCard(
+        "Bybit Spot", "currency_bitcoin", True,
+        N_("Kryptoměny (spot)"), N_("Polling, zpoždění cca 1 min"), N_("Skutečný objem obchodů"), N_("Nic"),
+    ),
+    SourceCard(
         "Yahoo Finance", "public", True,
         N_("Akcie, ETF, indexy, forex, futures"), N_("Polling, zpožděné cca 15 min"),
         N_("Burzovní objem (forex bez objemu)"), N_("Nic"),
@@ -78,6 +82,11 @@ SOURCES: tuple[SourceCard, ...] = (
         "cTrader", "currency_exchange", False,
         N_("Forex, kovy, indexové CFD"), N_("V reálném čase (WebSocket)"), N_("Tick volume (i pro IBKR)"),
         N_("Zdarma – jen registrace na openapi.ctrader.com"),
+    ),
+    SourceCard(
+        "eToro", "show_chart", False,
+        N_("Akcie, krypto, forex, komodity, indexy"), N_("REST API; zpožděné svíčky"), N_("Objem dle eToro"),
+        N_("API klíče s oprávněním Read"),
     ),
 )
 

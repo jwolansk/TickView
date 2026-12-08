@@ -106,9 +106,11 @@ def update_config_section(section: str, values: dict, path: Optional[Path] = Non
 
 
 def _write_private(path: Path, text: str) -> None:
-    """Zapíše soubor; nový soubor vytvoří s právy jen pro vlastníka (obsahuje API klíče).
-
-    Práva 0o600 se uplatní jen při vytvoření, existujícímu souboru zůstanou.
-    """
+    """Write the config file with owner-only permissions (it can contain API keys)."""
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
         file.write(text)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        # Some filesystems do not support POSIX permission bits.
+        pass

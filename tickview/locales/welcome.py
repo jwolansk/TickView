@@ -20,6 +20,7 @@ EN = {
     "Potřebuje": "Requires",
     "Nic": "Nothing",
     "Kryptoměny (spot)": "Crypto (spot)",
+    "Polling, zpoždění cca 1 min": "Polling, about 1 min delay",
     "V reálném čase (websocket)": "Real time (websocket)",
     "Skutečný objem obchodů": "Actual traded volume",
     "Akcie, ETF, indexy, forex, futures": "Stocks, ETFs, indices, forex, futures",
@@ -40,4 +41,8 @@ EN = {
     "V reálném čase (WebSocket)": "Real time (WebSocket)",
     "Tick volume (i pro IBKR)": "Tick volume (also for IBKR)",
     "Zdarma – jen registrace na openapi.ctrader.com": "Free – just a sign-up at openapi.ctrader.com",
+    "Akcie, krypto, forex, komodity, indexy": "Stocks, crypto, forex, commodities, indices",
+    "REST API; zpožděné svíčky": "REST API; delayed candles",
+    "Objem dle eToro": "Volume from eToro",
+    "API klíče s oprávněním Read": "API keys with Read permission",
 }

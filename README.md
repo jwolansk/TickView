@@ -1,12 +1,8 @@
 # TickView
 
-Bezplatná open-source alternativa k TradingView – desktopová a webová aplikace
-v Pythonu pro svíčkové grafy akcií, ETF, forexu, futures a kryptoměn. Běží
-lokálně na Windows, macOS i Linuxu; zdarma, bez registrace a bez reklam.
+Bezplatná open-source alternativa k TradingView – desktopová a webová aplikace v Pythonu pro svíčkové grafy akcií, ETF, forexu, futures a kryptoměn. Běží lokálně na Windows, macOS i Linuxu; zdarma, bez registrace a bez reklam.
 
-**Web projektu: https://svopex.github.io/TickView/** (English:
-https://svopex.github.io/TickView/en/) – funkce, srovnání s TradingView,
-časté otázky a instalace.
+**Web projektu:** https://svopex.github.io/TickView/ (English: https://svopex.github.io/TickView/en/) – funkce, srovnání s TradingView, otázky a instalace.
 
 *Free, open-source TradingView alternative written in Python – local stock,
 forex and crypto charts for Windows, macOS and Linux.*
@@ -24,7 +20,7 @@ grafy vykresluje open-source knihovna Lightweight Charts™ od TradingView
   donačítání historie při posunu doleva, snímek grafu (Download / Copy image).
 - **Více grafů** – rozložení 1–16 grafů se synchronizací symbolu, intervalu, crosshairu
   a času; pojmenovaná rozložení (Save / Open layout, Autosave) s vlastními kresbami.
-- **Indikátory** – 29 vestavěných (SMA, EMA, VWAP, Bollinger, RSI, MACD, Volume,
+- **Indikátory** – 31 vestavěných (SMA, EMA, VWAP, Bollinger, RSI, MACD, Volume,
   TPO – profily sbalit / rozložit pravým tlačítkem…), COT report a vlastní v Pythonu;
   Settings (Inputs / Style / Visibility) s živým náhledem v grafu, šablony.
 - **Kreslení** – nástroje jako v TradingView (čáry, kanály, Fibonacci, pitchfork, obdélník,
@@ -59,13 +55,9 @@ stejné příkazy znovu (nebo `git pull`); `data/` ani `config.yaml` se nepřep�
   nainstaluje (bez administrátorských práv) a otevře prohlížeč.
 - **Ručně:** `python3 -m venv .venv`, aktivace, `pip install -r requirements.txt`, `python main.py`.
 
-Aplikace běží na http://localhost:8095. Parametry (předávají je i skripty): `--port 8090`,
-`--open` (otevře prohlížeč), `--native` (nativní okno; na Linuxu GTK nebo Qt). Testy: `python -m unittest`.
+Aplikace běží na http://localhost:8095. Parametry: `--port 8090`, `--open` (otevře prohlížeč), `--native` (nativní okno; na Linuxu GTK nebo Qt). Testy: `python -m unittest`.
 
-Cache svíček, kresby, alerty a nastavení jsou v `data/tickview.db` (SQLite,
-jinou složku určí `TICKVIEW_DATA_DIR`); symbol z cache se ukáže hned a nejnovější
-svíčky se doplní ze zdroje. API klíče jsou v `config.yaml` (necommituje se, šablona
-`config.example.yaml`); upravit je lze i v aplikaci přes ozubené kolečko → Settings.
+Cache svíček, kresby, alerty a nastavení jsou v `data/tickview.db` (SQLite; složku určí `TICKVIEW_DATA_DIR`). API klíče jsou v lokálním `config.yaml` (práva 0600, necommituje se); šablona je `config.example.yaml`. Upravit je lze přes ozubené kolečko → Settings.
 
 ## Zdroje dat
 
@@ -74,10 +66,12 @@ Přehled zdrojů: Settings → Přehled zdrojů dat; hledání nabízí jen při
 | Zdroj | Trhy | Živá data | Potřebuje |
 |---|---|---|---|
 | Binance | krypto | websocket | nic |
+| Bybit Spot | krypto | polling | nic |
 | Yahoo Finance | akcie, ETF, indexy, forex, futures | polling | nic |
 | Alpaca | americké akcie (IEX) | websocket 1m, jinak polling | API klíče (Basic zdarma) |
 | Interactive Brokers | akcie, forex, kovy, CFD, futures | podle předplatného | běžící TWS / IB Gateway |
 | cTrader | forex, kovy, CFD s tick volume | WebSocket | registrace Open API |
+| eToro | akcie, krypto, forex, komodity, indexy | zpožděné svíčky | API klíče Read |
 | CFTC | COT report (týdně) | – | nic (app token volitelně) |
 
 - **Yahoo** – zpoždění ~15 min, intraday historie ~60 dní; 1h z 15m, týdny a měsíce z denních svíček, chybné knoty zastřižené.
@@ -92,10 +86,12 @@ Přehled zdrojů: Settings → Přehled zdrojů dat; hledání nabízí jen při
   https://openapi.ctrader.com. Tam založit aplikaci, Client ID, Secret, Access
   a Refresh token vložit do Settings → cTrader; token se obnovuje sám. Dodává
   i objem pro forex, kovy a CFD z IBKR (ruční mapování `ctrader.symbols`).
-- **COT** – trh se odvodí ze symbolu (futures, forex, kovy, indexy, krypto),
-  jinak se zadá kód CFTC; report platí v grafu až od zveřejnění (pátek 15:30 NY).
+- **eToro** – klíče `api_key` a `user_key` v `etoro` v `config.yaml` nebo `ETORO_API_KEY` a `ETORO_USER_KEY`; jen čtení, svíčky D1/W1, měsíce z D1; denní změna ceny není dostupná.
+- **COT** – trh se odvodí ze symbolu (futures, forex, kovy, indexy, krypto), jinak se zadá kód CFTC; report platí v grafu až od zveřejnění (pátek 15:30 NY).
 
 ## Vlastní indikátory
+
+Vestavěné 3EMA a MABB kopírují TradingView: EMA 8/34/20 a SMA 50/100/200 s Bollinger 20/2. Samostatné BB má výchozí hodnoty 20/2.
 
 Každý indikátor má adresář `tickview/indicators/custom/<název>/` se souborem
 `indicator.py` (třída odvozená od `Indicator` z `tickview/indicators/api.py`

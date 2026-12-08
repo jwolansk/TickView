@@ -2,10 +2,16 @@
 
 TickView changes by version, newest first. In the app: About → Changelog.
 
+## 0.10.0
+
+- Added read-only eToro market data and public Bybit Spot data.
+- Added TradingView-style 3EMA (8/34/20) and MABB (SMA 50/100/200 plus BB 20/2) indicators.
+
 ## 0.9.1
 
 - Long / Short position shows its labels (P&L, Qty, Risk/reward, Target, Stop)
   only on hover or when selected; otherwise just the colored zones as in TradingView.
+
 
 ## 0.9.0
 

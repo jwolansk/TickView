@@ -2,10 +2,16 @@
 
 Změny TickView podle verzí, nejnovější nahoře. V aplikaci: O aplikaci → Seznam změn.
 
+## 0.10.0
+
+- Přidány read-only zdroje eToro a veřejná data Bybit Spot.
+- Přidány indikátory 3EMA (8/34/20) a MABB (SMA 50/100/200 a BB 20/2) jako v TradingView.
+
 ## 0.9.1
 
 - Long / Short position ukazuje štítky (P&L, Qty, Risk/reward, Target, Stop)
   jen po najetí myší nebo při výběru; jinak jen barevné zóny jako v TradingView.
+
 
 ## 0.9.0
 

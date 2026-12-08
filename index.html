@@ -54,7 +54,8 @@
     "applicationCategory": "FinanceApplication",
     "applicationSubCategory": "Grafy a technická analýza",
     "operatingSystem": "Windows, macOS, Linux",
-    "softwareVersion": "0.9.1",
+    "softwareVersion": "0.10.0",
+
     "softwareRequirements": "Python 3.12 nebo 3.13",
     "downloadUrl": "https://github.com/svopex/TickView/archive/refs/heads/main.zip",
     "installUrl": "https://svopex.github.io/TickView/#instalace",
@@ -73,7 +74,7 @@
     ],
     "featureList": [
       "Svíčkové grafy akcií, ETF, forexu, futures a kryptoměn",
-      "29 vestavěných indikátorů a vlastní indikátory v Pythonu",
+      "31 vestavěných indikátorů a vlastní indikátory v Pythonu",
       "Kreslicí nástroje",
       "Alerty přes Telegram a webhook",
       "Scanner až 40 symbolů",
@@ -107,7 +108,7 @@
         "name": "Dá se TickView použít místo TradingView?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Pro technickou analýzu na vlastním počítači ano: svíčkové grafy, 29 vestavěných indikátorů, kreslení, watchlisty, alerty, scanner, replay a až 16 grafů najednou. TradingView ale nenahradí, pokud potřebujete Pine Script, mobilní aplikaci, synchronizaci v cloudu, sociální síť s nápady nebo obchodování přes brokera přímo z grafu."
+          "text": "Pro technickou analýzu na vlastním počítači ano: svíčkové grafy, 31 vestavěných indikátorů, kreslení, watchlisty, alerty, scanner, replay a až 16 grafů najednou. TradingView ale nenahradí, pokud potřebujete Pine Script, mobilní aplikaci, synchronizaci v cloudu, sociální síť s nápady nebo obchodování přes brokera přímo z grafu."
         }
       },
       {
@@ -123,7 +124,7 @@
         "name": "Odkud TickView bere data?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Z Binance (kryptoměny, živě), Yahoo Finance (akcie, ETF, indexy, forex a futures, zpožděně), Alpaca (americké akcie, živě po zadání klíče), Interactive Brokers přes TWS nebo IB Gateway, cTrader (forex, kovy a CFD s tick volume, živě) a z veřejného API CFTC pro COT report. Historie se ukládá do lokální cache v SQLite."
+          "text": "Z Binance a Bybit Spot (kryptoměny), Yahoo Finance (akcie, ETF, indexy, forex a futures, zpožděně), Alpaca (americké akcie, živě po zadání klíče), Interactive Brokers přes TWS nebo IB Gateway, cTrader (forex, kovy a CFD s tick volume, živě), eToro (svíčky přes read-only API) a z veřejného API CFTC pro COT report. Historie se ukládá do lokální cache v SQLite."
         }
       },
       {
@@ -254,7 +255,7 @@
     <section class="stats" aria-label="TickView v číslech">
       <div class="container stats-grid">
         <div class="stat"><strong class="accent">0 Kč</strong><span>aplikace i data z Binance, Yahoo a CFTC</span></div>
-        <div class="stat"><strong>29</strong><span>vestavěných indikátorů + vlastní v Pythonu</span></div>
+        <div class="stat"><strong>31</strong><span>vestavěných indikátorů + vlastní v Pythonu</span></div>
         <div class="stat"><strong>1–16</strong><span>grafů najednou se synchronizací</span></div>
         <div class="stat"><strong>5 + COT</strong><span>zdroje dat, většina bez API klíče</span></div>
       </div>
@@ -390,7 +391,7 @@
               </tr>
               <tr>
                 <th scope="row">Indikátory</th>
-                <td class="cmp-partial">29 vestavěných</td>
+                <td class="cmp-partial">31 vestavěných</td>
                 <td class="cmp-yes">Přes sto vestavěných a velká knihovna komunitních skriptů</td>
               </tr>
               <tr>
@@ -466,6 +467,11 @@
             <p class="source-meta">Bez API klíče</p>
           </article>
           <article class="source">
+            <header><h3>Bybit Spot</h3><span class="tag tag-delay">polling</span></header>
+            <p>Kryptoměnové spotové trhy. Veřejné svíčky a aktuální ceny s načítáním historie po časových úsecích.</p>
+            <p class="source-meta">Bez API klíče</p>
+          </article>
+          <article class="source">
             <header><h3>Yahoo Finance</h3><span class="tag tag-delay">zpožděno</span></header>
             <p>Akcie, ETF, fondy, indexy, forex a futures. Historie i průběžná aktualizace dotazováním, hlášení zavřeného trhu.</p>
             <p class="source-meta">Bez API klíče</p>
@@ -484,6 +490,11 @@
             <header><h3>cTrader</h3><span class="tag tag-live">živě</span></header>
             <p>Forex včetně křížových párů, kovy a indexová CFD s tick volume jako v TradingView. Dodá i objem a VWAP pro forex a CFD z IBKR.</p>
             <p class="source-meta">Aplikace Open API zdarma, jen registrace</p>
+          </article>
+          <article class="source">
+            <header><h3>eToro</h3><span class="tag tag-delay">jen čtení</span></header>
+            <p>Hledání instrumentů, historické denní a týdenní svíčky a aktuální bid/ask kotace. Měsíční bary se skládají z denních.</p>
+            <p class="source-meta">Read-only API klíč</p>
           </article>
           <article class="source">
             <header><h3>CFTC</h3><span class="tag tag-delay">týdně</span></header>
@@ -647,7 +658,7 @@ cd TickView-main
           </details>
           <details class="faq-item">
             <summary><h3>Dá se TickView použít místo TradingView?</h3></summary>
-            <p>Pro technickou analýzu na vlastním počítači ano: svíčkové grafy, 29 vestavěných indikátorů, kreslení, watchlisty, alerty, scanner, replay a až 16 grafů najednou. TradingView ale nenahradí, pokud potřebujete Pine Script, mobilní aplikaci, synchronizaci v cloudu, sociální síť s nápady nebo obchodování přes brokera přímo z grafu.</p>
+            <p>Pro technickou analýzu na vlastním počítači ano: svíčkové grafy, 31 vestavěných indikátorů, kreslení, watchlisty, alerty, scanner, replay a až 16 grafů najednou. TradingView ale nenahradí, pokud potřebujete Pine Script, mobilní aplikaci, synchronizaci v cloudu, sociální síť s nápady nebo obchodování přes brokera přímo z grafu.</p>
           </details>
           <details class="faq-item">
             <summary><h3>Podporuje TickView Pine Script?</h3></summary>
@@ -655,7 +666,7 @@ cd TickView-main
           </details>
           <details class="faq-item">
             <summary><h3>Odkud TickView bere data?</h3></summary>
-            <p>Z Binance (kryptoměny, živě), Yahoo Finance (akcie, ETF, indexy, forex a futures, zpožděně), Alpaca (americké akcie, živě po zadání klíče), Interactive Brokers přes TWS nebo IB Gateway, cTrader (forex, kovy a CFD s tick volume, živě) a z veřejného API CFTC pro COT report. Historie se ukládá do lokální cache v SQLite.</p>
+          <p>Z Binance a Bybit Spot (kryptoměny), Yahoo Finance (akcie, ETF, indexy, forex a futures, zpožděně), Alpaca (americké akcie, živě po zadání klíče), Interactive Brokers přes TWS nebo IB Gateway, cTrader (forex, kovy a CFD s tick volume, živě), eToro (svíčky přes read-only API) a z veřejného API CFTC pro COT report. Historie se ukládá do lokální cache v SQLite.</p>
           </details>
           <details class="faq-item">
             <summary><h3>Na jakých systémech TickView běží?</h3></summary>

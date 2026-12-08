@@ -311,6 +311,17 @@ def register(cache: KlineCache, alert_engine: AlertEngine, scanner: ScannerServi
 
     @ui.page("/")
     async def index() -> None:
+        # Add chart assets to the first HTML response. Safari does not run
+        # scripts that NiceGUI adds later through the websocket.
+        ui.add_head_html(
+            js_bootstrap()
+            + f'<link rel="stylesheet" href="/static/style.css?v={STATIC_VERSION}">'
+            + "".join(f'<script src="/static/{name}?v={STATIC_VERSION}"></script>' for name in STATIC_SCRIPTS)
+        )
+        # Send the initial page and wait for its websocket before reading many
+        # saved settings and building the chart UI. NiceGUI otherwise times out
+        # the page response while this setup is still running.
+        await ui.context.client.connected()
         await _build_index(cache, alert_engine, scanner, reminders)
 
 
@@ -319,15 +330,6 @@ async def _build_index(
 ) -> None:
     # Jazyk rozhraní z nastavení – platí pro vše, co se na stránce vykreslí
     language = await load_language(cache)
-
-    # Statické soubory (styly + JS grafu + vendored knihovna) do hlavičky stránky;
-    # verze v URL zajistí, že prohlížeč po změně souborů nepoužije starou cache.
-    # Slovník překladů pro JS (tvTr) musí být v hlavičce před skripty.
-    ui.add_head_html(
-        js_bootstrap()
-        + f'<link rel="stylesheet" href="/static/style.css?v={STATIC_VERSION}">'
-        + "".join(f'<script src="/static/{name}?v={STATIC_VERSION}"></script>' for name in STATIC_SCRIPTS)
-    )
 
     # Zkratky snímku grafu v nabídce podle systému prohlížeče (macOS ⌥⌘S, jinde Ctrl+Alt+S)
     snapshot_shortcuts = snapshot_shortcut_labels(context.client.request.headers.get("user-agent", ""))
@@ -2111,11 +2113,16 @@ async def _build_index(
                 with row["price"]:
                     row["price"].text = _format_price(quote["price"])
                 with row["change"]:
-                    row["change"].text = f"{quote['change_pct']:+.2f} %"
-                    row["change"].classes(
-                        add="up" if quote["change_pct"] >= 0 else "down",
-                        remove="down" if quote["change_pct"] >= 0 else "up",
-                    )
+                    change_pct = quote.get("change_pct")
+                    if change_pct is None:
+                        row["change"].text = "—"
+                        row["change"].classes(remove="up down")
+                    else:
+                        row["change"].text = f"{change_pct:+.2f} %"
+                        row["change"].classes(
+                            add="up" if change_pct >= 0 else "down",
+                            remove="down" if change_pct >= 0 else "up",
+                        )
 
     def make_watch_click(key: str):
         async def _handler(_event):
@@ -2545,7 +2552,7 @@ async def _build_index(
         push_overview([pane])
         await pane.reload_chart()
 
-    # ---------- Settings: Telegram, Interactive Brokers, Alpaca, cTrader (config.yaml) ----------
+    # ---------- Settings: Telegram, Interactive Brokers, Alpaca, cTrader, eToro (config.yaml) ----------
 
     def settings_links(links: list[tuple[str, str]]) -> None:
         # Odkazy na stránky, kde se údaje záložky Settings získávají: „popisek: URL“
@@ -2643,6 +2650,15 @@ async def _build_index(
         if ctrader != saved_ctrader:
             update_config_section("ctrader", ctrader)
             messages.append(tr("cTrader uložen – zapnutí zdroje se projeví po restartu aplikace"))
+        etoro_config = config.get("etoro") or {}
+        etoro = {
+            "api_key": (settings_etoro_api_key.value or "").strip(),
+            "user_key": (settings_etoro_user_key.value or "").strip(),
+        }
+        saved_etoro = {key: str(etoro_config.get(key) or "") for key in etoro}
+        if etoro != saved_etoro:
+            update_config_section("etoro", etoro)
+            messages.append(tr("eToro uložen – změna se projeví po restartu aplikace"))
         if settings_replay_rewind.value != replay_rewind_mode():
             update_config_section("replay", {"rewind": settings_replay_rewind.value})
             messages.append(tr("Replay uložen"))
@@ -2663,6 +2679,9 @@ async def _build_index(
         alpaca_config = config.get("alpaca") or {}
         settings_key.value = alpaca_config.get("api_key", "")
         settings_secret.value = alpaca_config.get("secret", "")
+        etoro_config = config.get("etoro") or {}
+        settings_etoro_api_key.value = etoro_config.get("api_key", "")
+        settings_etoro_user_key.value = etoro_config.get("user_key", "")
         ctrader_config = config.get("ctrader") or {}
         for key in CTRADER_FIELDS:
             settings_ctrader[key].value = str(ctrader_config.get(key) or "")
@@ -4849,8 +4868,7 @@ async def _build_index(
     # Popup s předplatnými dat IBKR (otevírá se ze záložky Interactive Brokers v Settings)
     ibkr_data_dialog = build_ibkr_data_dialog()
 
-    # Settings aplikace: všechny sekce config.yaml (Telegram, Interactive Brokers,
-    # Alpaca, cTrader, Replay) v záložkách; ukládá se jen to, co se změnilo
+    # Settings aplikace: sekce config.yaml v záložkách; ukládá se jen to, co se změnilo
     with ui.dialog() as settings_dialog, ui.card().classes("tv-settings app-settings"):
         settings_header(settings_dialog, "Settings")
         ui.label(
@@ -4865,6 +4883,7 @@ async def _build_index(
             tab_ibkr = ui.tab("Interactive Brokers")
             tab_alpaca = ui.tab("Alpaca")
             tab_ctrader = ui.tab("cTrader")
+            tab_etoro = ui.tab("eToro")
             tab_replay = ui.tab("Replay")
         with ui.tab_panels(settings_tabs, value=tab_telegram).classes("tv-tab-panels w-full"):
             with ui.tab_panel(tab_telegram).classes("tv-tab-panel"):
@@ -4943,6 +4962,17 @@ async def _build_index(
                     ).props("outlined dense")
                 with ui.row().classes("dialog-actions"):
                     ui.button(tr("Otestovat připojení"), on_click=test_ctrader, color=None).props("flat no-caps")
+            with ui.tab_panel(tab_etoro).classes("tv-tab-panel"):
+                ui.label(
+                    tr(
+                        "Read-only zdroj veřejných tržních dat eToro. Vytvořte klíče s oprávněním Read. "
+                        "Podporuje historii denních a týdenních svíček; měsíční svíčky skládá z denních. "
+                        "Změna se projeví po restartu aplikace."
+                    )
+                ).classes("settings-note")
+                settings_links([(tr("Návod k API klíčům eToro"), "https://api-portal.etoro.com/core/getting-started/authentication")])
+                settings_etoro_api_key = ui.input("API key").props("outlined dense type=password").classes("w-full")
+                settings_etoro_user_key = ui.input("User key").props("outlined dense type=password").classes("w-full")
             with ui.tab_panel(tab_replay).classes("tv-tab-panel"):
                 ui.label(
                     tr(
