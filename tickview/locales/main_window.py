@@ -229,6 +229,11 @@ EN = {
     "Telegram uložen": "Telegram saved",
     "IBKR uloženo a přepojeno": "IBKR saved and reconnected",
     "Alpaca uložena – změna se projeví po restartu aplikace": "Alpaca saved – the change takes effect after restarting the app",
+    "eToro uložen – změna se projeví po restartu aplikace": "eToro saved – the change takes effect after restarting the app",
+    "Read-only zdroj veřejných tržních dat eToro. Vytvořte klíče s oprávněním Read. Podporuje historii denních a týdenních svíček; měsíční svíčky skládá z denních. Změna se projeví po restartu aplikace.": (
+        "Read-only source for eToro public market data. Create keys with Read permission. It supports daily and weekly candles; monthly candles use daily data. Daily price change is not available. Restart the app to apply changes."
+    ),
+    "Návod k API klíčům eToro": "eToro API key guide",
     "Replay uložen": "Replay saved",
     "cTrader uložen – zapnutí zdroje se projeví po restartu aplikace": (
         "cTrader saved – enabling the source takes effect after restarting the app"

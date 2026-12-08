@@ -11,7 +11,9 @@ from tickview.i18n import tr
 from tickview.providers.alpaca import AlpacaProvider
 from tickview.providers.base import DataProvider, split_symbol
 from tickview.providers.binance import BinanceProvider
+from tickview.providers.bybit import BybitProvider
 from tickview.providers.ctrader import CTraderProvider
+from tickview.providers.etoro import EtoroProvider
 from tickview.providers.ibkr import IbkrProvider
 from tickview.providers.yahoo import YahooProvider
 
@@ -19,12 +21,12 @@ from tickview.providers.yahoo import YahooProvider
 # Všechny zdroje, které aplikace umí (i nenakonfigurované) – podle nich hledání
 # pozná, že některý zdroj chybí, a nabídne jeho zapnutí v Settings
 ALL_PROVIDER_IDS: tuple[str, ...] = tuple(
-    cls.id for cls in (BinanceProvider, YahooProvider, IbkrProvider, AlpacaProvider, CTraderProvider)
+    cls.id for cls in (BinanceProvider, BybitProvider, YahooProvider, IbkrProvider, AlpacaProvider, CTraderProvider, EtoroProvider)
 )
 
 
 # Krátké kódy zdrojů (watchlist, hledání, alerty, legenda grafu – aby štítek nebyl široký)
-PROVIDER_CODES = {"binance": "BIN", "yahoo": "YAH", "alpaca": "ALP", "ibkr": "IBK", "ctrader": "CTR"}
+PROVIDER_CODES = {"binance": "BIN", "bybit": "BYB", "yahoo": "YAH", "alpaca": "ALP", "ibkr": "IBK", "ctrader": "CTR", "etoro": "ETO"}
 
 
 def provider_code(source: str) -> str:
@@ -42,6 +44,7 @@ def _build_providers() -> list[DataProvider]:
     # neběží, zdroj jen nahlásí chybu, ostatní zdroje fungují dál
     providers: list[DataProvider] = [
         BinanceProvider(),
+        BybitProvider(),
         YahooProvider(),
         IbkrProvider(),
     ]
@@ -53,6 +56,9 @@ def _build_providers() -> list[DataProvider]:
     ctrader = CTraderProvider()
     if ctrader.configured:
         providers.append(ctrader)
+    etoro = EtoroProvider()
+    if etoro.configured:
+        providers.append(etoro)
     return providers
 
 
